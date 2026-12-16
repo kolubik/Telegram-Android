@@ -46,10 +46,12 @@ android {
 
     signingConfigs {
         debug {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
+            // The fork's dev key (public password): the same key as the installed
+            // AyuGram-fork build, so this one installs over it. Never for a store build.
+            storeFile file("../TMessagesProj/config/dev.jks")
+            storePassword "devpassword"
+            keyAlias "dev"
+            keyPassword "devpassword"
         }
 
         release {
@@ -71,7 +73,6 @@ android {
             debuggable true
             jniDebuggable true
             signingConfig signingConfigs.debug
-            applicationIdSuffix ".beta"
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true

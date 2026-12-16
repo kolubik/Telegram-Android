@@ -127,6 +127,9 @@ dependencies {
 }
 
 android {
+    // android.util calls in shared code return defaults in JVM unit tests instead of throwing.
+    testOptions.unitTests.returnDefaultValues = true
+
     compileSdk 36
     buildToolsVersion '36.0.0'
     ndkVersion "27.2.12479018"
@@ -161,6 +164,10 @@ android {
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 
         multiDexEnabled true
+
+        // This fork's own api_id / api_hash (my.telegram.org), from local.properties: APP_ID, APP_HASH.
+        buildConfigField "int", "AYU_APP_ID", (getProps("APP_ID") ?: "0")
+        buildConfigField "String", "AYU_APP_HASH", "\"" + (getProps("APP_HASH") ?: "") + "\""
 
         externalNativeBuild {
             cmake {
