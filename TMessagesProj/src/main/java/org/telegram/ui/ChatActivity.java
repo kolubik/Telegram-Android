@@ -1298,6 +1298,7 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_SUGGESTION_ADD_OFFER = 114;
 
     public final static int OPTION_VIEW_STATISTICS = 115;
+    public final static int OPTION_AYU_EDIT_HISTORY = 1337;
     public final static int OPTION_WELCOME_REVERT = 116;
     public final static int OPTION_SEND_MONEY = 117;
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
@@ -22325,6 +22326,18 @@ public class ChatActivity extends BaseFragment implements
         if (!chatWasReset && (load_type == 2 || load_type == 1) && messArr.isEmpty() && !isCache) {
             forwardEndReached[0] = true;
         }
+        // AyuGram: put kept deleted messages back between the ones this batch brought.
+        if (chatMode == MODE_DEFAULT && loadIndex == 0 && currentEncryptedChat == null && !isThreadChat()) {
+            int[] range = com.radolyn.ayugram.history.AyuHistoryHook.rangeFor(messArr, messages, getMessagesController().getDialog(dialog_id), load_type, isEnd, isCache);
+            if (range != null) {
+                int before = messArr.size();
+                com.radolyn.ayugram.history.AyuHistoryHook.doHook(currentAccount, messArr, messagesDict, range[0], range[1], dialog_id, 500, getTopicId(), load_type == 1);
+                if (messArr.size() != before) {
+                    // Keep Telegram's "was this the last page" reading of the batch unchanged.
+                    count = before == count ? messArr.size() : Math.max(count, messArr.size() + 1);
+                }
+            }
+        }
         LongSparseArray<MessageObject.GroupedMessages> newGroups = null;
         LongSparseArray<MessageObject.GroupedMessages> changedGroups = null;
         MediaController mediaController = MediaController.getInstance();
@@ -27792,6 +27805,31 @@ public class ChatActivity extends BaseFragment implements
         } else if (channelId != 0) {
             return;
         }
+        // AyuGram: a message the server deleted, and that was kept, stays on screen
+        // marked as deleted instead of disappearing. The user's own deletions pass.
+        if (chatMode == MODE_DEFAULT && com.radolyn.ayugram.AyuConfig.saveDeletedMessageFor(currentAccount, dialog_id)) {
+            ArrayList<Integer> stillDeleted = null;
+            for (int a = 0; a < markAsDeletedMessages.size(); a++) {
+                Integer mid = markAsDeletedMessages.get(a);
+                MessageObject kept = messagesDict[loadIndex].get(mid);
+                if (kept != null && com.radolyn.ayugram.utils.AyuState.consumeServerDeleted(dialog_id, mid)) {
+                    kept.ayuDeleted = true;
+                    if (chatAdapter != null) {
+                        chatAdapter.updateRowWithMessageObject(kept, false, false);
+                    }
+                    if (stillDeleted == null) {
+                        stillDeleted = new ArrayList<>(markAsDeletedMessages);
+                    }
+                    stillDeleted.remove(mid);
+                }
+            }
+            if (stillDeleted != null) {
+                if (stillDeleted.isEmpty()) {
+                    return;
+                }
+                markAsDeletedMessages = stillDeleted;
+            }
+        }
         if (replyingMessageObject != null && markAsDeletedMessages.contains(replyingMessageObject.getId())) {
             replyingMessageObject = null;
             replyingQuote = null;
@@ -32616,6 +32654,13 @@ public class ChatActivity extends BaseFragment implements
                 selectedObject = message;
                 selectedObjectGroup = groupedMessages;
                 fillMessageMenu(primaryMessage, icons, items, options);
+                // AyuGram: earlier versions of this message, when any were kept.
+                if (chatMode == MODE_DEFAULT && message.getId() > 0
+                        && com.radolyn.ayugram.messages.AyuMessagesController.getInstance().hasRevisions(getUserConfig().getClientUserId(), dialog_id, message.getId())) {
+                    items.add(getString(R.string.AyuEditHistory));
+                    options.add(OPTION_AYU_EDIT_HISTORY);
+                    icons.add(R.drawable.msg_recent);
+                }
             }
 
             if (selectedObject != null && selectedObject.isHiddenSensitive() && !selectedObject.isMediaSpoilersRevealed) {
@@ -35052,6 +35097,10 @@ public class ChatActivity extends BaseFragment implements
                 DialogsActivity fragment = new DialogsActivity(args);
                 fragment.setDelegate(this);
                 presentFragment(fragment);
+                break;
+            }
+            case OPTION_AYU_EDIT_HISTORY: {
+                com.radolyn.ayugram.ui.AyuEditHistoryDialog.show(this, selectedObject);
                 break;
             }
             case OPTION_COPY: {

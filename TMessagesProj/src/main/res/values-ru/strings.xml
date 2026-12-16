@@ -263,4 +263,22 @@
     <string name="RemindTodayAt">\'Отправить сегодня в\' HH:mm</string>
     <string name="RemindDayAt">\'Отправить\' d MMM \'в\' HH:mm</string>
     <string name="RemindDayYearAt">\'Напомнить\' d MMM yyyy \'в\' HH:mm</string>
+    <string name="AyuDeletedMark">удалено</string>
+    <string name="AyuEditHistory">История правок</string>
+    <string name="AyuEditHistoryEmpty">Предыдущих версий нет</string>
+    <string name="AyuSettings">AyuGram</string>
+    <string name="AyuSaveDeleted">Сохранять удалённые сообщения</string>
+    <string name="AyuSaveEdited">Сохранять историю правок</string>
+    <string name="AyuSaveMedia">Сохранять медиа удалённых сообщений</string>
+    <string name="AyuSaveReactions">Сохранять реакции</string>
+    <string name="AyuSaveForBots">Также в чатах с ботами</string>
+    <string name="AyuGhostMode">Режим призрака</string>
+    <string name="AyuGhostInfo">Собеседники не видят, что вы в сети, что вы прочитали их сообщения и что вы печатаете.</string>
+    <string name="AyuSendRead">Отправлять отметки о прочтении</string>
+    <string name="AyuSendOnline">Отправлять статус «в сети»</string>
+    <string name="AyuSendTyping">Отправлять статус «печатает»</string>
+    <string name="AyuSavingHeader">История сообщений</string>
+    <string name="AyuGhostHeader">Режим призрака</string>
+    <string name="AyuSavingInfo">Копии хранятся только на этом устройстве. Если вы удалите сообщение сами, копия не сохраняется.</string>
+    <string name="AyuWas">Ранее, %1$s</string>
 </resources>

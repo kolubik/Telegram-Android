@@ -133,6 +133,10 @@ import java.util.regex.Pattern;
 import me.vkryl.core.BitwiseUtils;
 
 public class MessageObject {
+
+    // AyuGram: the message was deleted by its sender or a moderator and is shown from
+    // the kept copy. Lives here, not on TLRPC.Message, so the protocol schema is untouched.
+    public boolean ayuDeleted;
     private static final int MESSAGE_ID_RESERVED_BITS_MASK = 0x70000000;
     private static final int MESSAGE_ID_EPHEMERAL_BITS_MASK = 0x60000000;
 

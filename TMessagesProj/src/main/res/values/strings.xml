@@ -12175,4 +12175,22 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+    <string name="AyuDeletedMark">deleted</string>
+    <string name="AyuEditHistory">Edit history</string>
+    <string name="AyuEditHistoryEmpty">No earlier versions kept</string>
+    <string name="AyuSettings">AyuGram</string>
+    <string name="AyuSaveDeleted">Keep deleted messages</string>
+    <string name="AyuSaveEdited">Keep edit history</string>
+    <string name="AyuSaveMedia">Keep media of deleted messages</string>
+    <string name="AyuSaveReactions">Keep reactions</string>
+    <string name="AyuSaveForBots">Also in chats with bots</string>
+    <string name="AyuGhostMode">Ghost mode</string>
+    <string name="AyuGhostInfo">Others don’t see that you are online, that you read their messages or that you are typing.</string>
+    <string name="AyuSendRead">Send read receipts</string>
+    <string name="AyuSendOnline">Send online status</string>
+    <string name="AyuSendTyping">Send typing status</string>
+    <string name="AyuSavingHeader">Message history</string>
+    <string name="AyuGhostHeader">Ghost mode</string>
+    <string name="AyuSavingInfo">Copies are kept only on this device. Deleting a message yourself does not keep a copy.</string>
+    <string name="AyuWas">Earlier version, %1$s</string>
 </resources>

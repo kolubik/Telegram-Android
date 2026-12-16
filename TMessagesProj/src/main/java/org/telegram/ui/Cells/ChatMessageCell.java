@@ -15639,6 +15639,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return LocaleController.formatSmallDateChat(current.realDate) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (current.realDate) * 1000);
         } else if (current.isRepostPreview) {
             return LocaleController.formatSmallDateChat(message.messageOwner.date) + ", " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
+        } else if (current.ayuDeleted) {
+            // AyuGram: a kept copy of a message its sender or a moderator deleted.
+            return getString(R.string.AyuDeletedMark) + (edited ? " " + getString(R.string.EditedMessage) : "")
+                    + " " + LocaleController.getInstance().getFormatterDay().format((long) (message.messageOwner.date) * 1000);
         } else if (edited) {
             if (AppGlobalConfig.getInstance(current.currentAccount).messagePrimaryEditedDate.get()) {
                 if (editDate == 0 && current.isEditing()) {

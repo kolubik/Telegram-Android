@@ -8770,6 +8770,47 @@ public class MessagesStorage extends BaseController {
         return result[0];
     }
 
+    /**
+     * AyuGram: the stored copies of messages about to be deleted, read on the
+     * storage queue itself (getMessage would wait on this same queue). Same
+     * lookup Telegram's deletion uses: by dialog for channels, by id among
+     * non-channel messages when the server gave no dialog. Sets dialog_id.
+     */
+    public ArrayList<TLRPC.Message> getMessagesForAyuOnQueue(long dialogId, ArrayList<Integer> ids) {
+        ArrayList<TLRPC.Message> result = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) {
+            return result;
+        }
+        SQLiteCursor cursor = null;
+        try {
+            String joined = TextUtils.join(",", ids);
+            if (dialogId != 0) {
+                cursor = database.queryFinalized(String.format(Locale.US, "SELECT uid, data FROM messages_v2 WHERE mid IN(%s) AND uid = %d", joined, dialogId));
+            } else {
+                cursor = database.queryFinalized(String.format(Locale.US, "SELECT uid, data FROM messages_v2 WHERE mid IN(%s) AND is_channel = 0", joined));
+            }
+            while (cursor.next()) {
+                NativeByteBuffer data = cursor.byteBufferValue(1);
+                if (data != null) {
+                    TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                    if (message != null) {
+                        message.readAttachPath(data, getUserConfig().clientUserId);
+                        message.dialog_id = cursor.longValue(0);
+                        result.add(message);
+                    }
+                    data.reuse();
+                }
+            }
+        } catch (Exception e) {
+            checkSQLException(e);
+        } finally {
+            if (cursor != null) {
+                cursor.dispose();
+            }
+        }
+        return result;
+    }
+
     public TLRPC.Message getMessage(long dialogId, long msgId) {
         CountDownLatch countDownLatch = new CountDownLatch(1);
         AtomicReference<TLRPC.Message> ref = new AtomicReference<>();
@@ -17257,6 +17298,9 @@ public class MessagesStorage extends BaseController {
                                     if (oldMessage.out && !message.out) {
                                         message.out = oldMessage.out;
                                     }
+                                    // AyuGram: keep the previous version before Telegram overwrites it
+                                    // (and, for new media, deletes its file just below).
+                                    com.radolyn.ayugram.AyuHooks.onMessageEdited(currentAccount, MessageObject.getDialogId(message), oldMessage, message, sameMedia);
                                     if (!sameMedia) {
                                         addFilesToDelete(oldMessage, filesToDelete, idsToDelete, namesToDelete, false);
                                     }
