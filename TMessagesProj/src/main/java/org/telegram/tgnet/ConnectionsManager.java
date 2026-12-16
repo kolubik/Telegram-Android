@@ -424,6 +424,10 @@ public class ConnectionsManager extends BaseController {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("send request " + object + " with token = " + requestToken);
         }
+        // AyuGram ghost mode: hold back read receipts, typing and online status.
+        if (com.radolyn.ayugram.utils.AyuGhost.intercept(object, onComplete, onCompleteTimestamp)) {
+            return;
+        }
         try {
             NativeByteBuffer buffer = new NativeByteBuffer(object.getObjectSize());
             object.serializeToStream(buffer);
