@@ -1367,7 +1367,8 @@ public class Theme {
             if (isDark != UNKNOWN) {
                 return isDark == DARK;
             }
-            if ("Dark Blue".equals(name) || "Night".equals(name)) {
+            // Built-in themes have no file to inspect, so each dark one is named here.
+            if ("Dark Blue".equals(name) || "Night".equals(name) || "OLED Ink".equals(name)) {
                 isDark = DARK;
             } else if ("Blue".equals(name) || "Arctic Blue".equals(name) || "Day".equals(name)) {
                 isDark = LIGHT;
@@ -3811,6 +3812,18 @@ public class Theme {
         themes.add(themeInfo);
         themesDict.put("Night", themeInfo);
 
+        // This fork's design system: "OLED Ink" from the telegram-kinetic-client spec.
+        // Generated from night.attheme (assets/oled_ink.attheme); it has no accent options.
+        themeInfo = new ThemeInfo();
+        themeInfo.name = "OLED Ink";
+        themeInfo.assetName = "oled_ink.attheme";
+        themeInfo.previewBackgroundColor = 0xff090B0E;
+        themeInfo.previewInColor = 0xff131720;
+        themeInfo.previewOutColor = 0xff2563EB;
+        themeInfo.sortIndex = 0;
+        themes.add(themeInfo);
+        themesDict.put("OLED Ink", themeInfo);
+
         String themesString = themeConfig.getString("themes2", null);
 
         int remoteVersion = themeConfig.getInt("remote_version", 0);
@@ -4076,7 +4089,13 @@ public class Theme {
             throw new RuntimeException(e);
         }
         if (applyingTheme == null) {
-            applyingTheme = defaultTheme;
+            // Fresh install, no theme chosen yet: open in this fork's design, OLED Ink.
+            // Day stays the default light theme; the day/night switch returns to OLED Ink.
+            final ThemeInfo oled = themesDict.get("OLED Ink");
+            applyingTheme = oled != null ? oled : defaultTheme;
+            if (oled != null && !preferences.contains("nighttheme")) {
+                currentNightTheme = oled;
+            }
         } else {
             currentDayTheme = applyingTheme;
         }

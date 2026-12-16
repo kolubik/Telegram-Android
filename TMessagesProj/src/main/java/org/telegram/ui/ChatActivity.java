@@ -4724,6 +4724,15 @@ public class ChatActivity extends BaseFragment implements
             private float trackAnimationProgress;
             private float endTrackingX;
             private boolean wasTrackingVibrate;
+            // Swipe-to-reply physics (motion spec): threshold, rubber band, velocity, spring settle.
+            private static final float REPLY_PROJECTION_MS = 150f; // projected = dx + velocity * 150 ms
+            private static final float REPLY_RUBBER_DP = 140f;     // resistance length of the rubber band
+            private final int replyThreshold = AndroidUtilities.dp(56);
+            private final Paint replyAccentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private SpringAnimation replySettleSpring;
+            private float lastSlideDx;
+            private long lastSlideTime;
+            private float slideVelocity; // px per ms, negative when moving left
 
             private float springMultiplier = 2000f;
 
@@ -4743,7 +4752,8 @@ public class ChatActivity extends BaseFragment implements
                     .setMinValue(0f)
                     .setSpring(new SpringForce(0)
                             .setStiffness(400f)
-                            .setDampingRatio(SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY))
+                            // ~18% overshoot: the reply icon pulses to 1.18 and settles (motion spec).
+                            .setDampingRatio(0.48f))
                     .addUpdateListener((animation, value, velocity) -> invalidate());
             private FloatValueHolder slidingOuterRingProgress = new FloatValueHolder(0);
             private SpringAnimation slidingOuterRingSpring = new SpringAnimation(slidingOuterRingProgress)
@@ -4909,6 +4919,52 @@ public class ChatActivity extends BaseFragment implements
                 super.setItemAnimator(animator);
             }
 
+            /**
+             * Brings a released bubble back to rest on the GESTURE spring, starting at the
+             * finger's velocity, so a fast flick carries on briefly before returning.
+             */
+            private void startReplySettle(View view, float from, float velocityPxPerSec) {
+                if (replySettleSpring != null) {
+                    replySettleSpring.cancel();
+                }
+                if (org.telegram.ui.Components.Motion.reduceMotion()) {
+                    finishReplySettle(view);
+                    return;
+                }
+                replySettleSpring = new SpringAnimation(new FloatValueHolder(from))
+                        .setSpring(org.telegram.ui.Components.Motion.GESTURE.force().setFinalPosition(0f))
+                        .setStartVelocity(velocityPxPerSec);
+                replySettleSpring.addUpdateListener((animation, value, v) -> {
+                    if (slidingView != view) {
+                        return;
+                    }
+                    if (view instanceof ChatMessageCell) {
+                        setGroupTranslationX((ChatMessageCell) view, value);
+                    }
+                    slidingViewSetOffset(value);
+                    MessageObject messageObject = getSlidingMessageObject();
+                    if (messageObject != null && (messageObject.isRoundVideo() || messageObject.isVideo())) {
+                        updateTextureViewPosition(false, false);
+                    }
+                    invalidate();
+                });
+                replySettleSpring.addEndListener((animation, canceled, value, v) -> finishReplySettle(view));
+                replySettleSpring.start();
+            }
+
+            private void finishReplySettle(View view) {
+                if (slidingView == view) {
+                    if (view instanceof ChatMessageCell) {
+                        setGroupTranslationX((ChatMessageCell) view, 0);
+                    }
+                    slidingViewSetOffset(0);
+                    slidingView = null;
+                }
+                endTrackingX = 0;
+                replySettleSpring = null;
+                invalidate();
+            }
+
             private void drawReplyButton(Canvas canvas) {
                 if (slidingView == null || Thread.currentThread() != Looper.getMainLooper().getThread()) {
                     return;
@@ -4947,7 +5003,8 @@ public class ChatActivity extends BaseFragment implements
                 }
                 float progress;
                 if (slidingFillProgressSpring.getSpring().getFinalPosition() != springMultiplier) {
-                    progress = androidx.core.math.MathUtils.clamp((-translationX - AndroidUtilities.dp(20)) / AndroidUtilities.dp(30), 0, 1);
+                    // The ring fills from 20dp to the 56dp reply threshold.
+                    progress = androidx.core.math.MathUtils.clamp((-translationX - AndroidUtilities.dp(20)) / (replyThreshold - AndroidUtilities.dp(20)), 0, 1);
                 } else {
                     progress = 1f;
                 }
@@ -5045,6 +5102,12 @@ public class ChatActivity extends BaseFragment implements
                     canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
                     Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha(wasAlpha);
                 }
+                if (fillProgress > 0f) {
+                    // Armed: the button takes the accent colour as it fills (motion spec).
+                    replyAccentPaint.setColor(getThemedColor(Theme.key_chats_unreadCounter));
+                    replyAccentPaint.setAlpha((int) (255 * Math.min(1f, fillProgress) * iconProgress));
+                    canvas.drawPath(path, replyAccentPaint);
+                }
                 if (clearScale != 0f) {
                     canvas.restore();
                 }
@@ -5086,7 +5149,16 @@ public class ChatActivity extends BaseFragment implements
                 Drawable replyIconDrawable = getThemedDrawable(Theme.key_drawable_replyIcon);
                 replyIconDrawable.setAlpha(alpha);
                 replyIconDrawable.setBounds((int) (x - replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y - replyIconDrawable.getIntrinsicHeight() / 2 * scale), (int) (x + replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y + replyIconDrawable.getIntrinsicHeight() / 2 * scale));
+                // On the accent fill the arrow darkens to stay readable (white on sky blue is 2.1:1).
+                // The drawable is the theme's shared one: put its own filter back after drawing.
+                android.graphics.ColorFilter themeFilter = replyIconDrawable.getColorFilter();
+                if (fillProgress > 0f) {
+                    int arrowColor = ColorUtils.blendARGB(getThemedColor(Theme.key_chat_serviceIcon),
+                            getThemedColor(Theme.key_chats_unreadCounterText), Math.min(1f, fillProgress));
+                    replyIconDrawable.setColorFilter(new PorterDuffColorFilter(arrowColor, PorterDuff.Mode.SRC_IN));
+                }
                 replyIconDrawable.draw(canvas);
+                replyIconDrawable.setColorFilter(themeFilter);
                 replyIconDrawable.setAlpha(255);
 
                 outlineActionBackgroundDarkenPaint.setColor(wasDarkenColor);
@@ -5198,7 +5270,11 @@ public class ChatActivity extends BaseFragment implements
                         startedTrackingY = (int) e.getY();
                     }
                 } else if (slidingView != null && e != null && e.getAction() == MotionEvent.ACTION_MOVE && e.getPointerId(0) == startedTrackingPointerId) {
-                    int dx = Math.max(AndroidUtilities.dp(-80), Math.min(0, (int) (e.getX() - startedTrackingX)));
+                    // Non-linear resistance: the bubble follows less the further it goes, approaching
+                    // 140dp; the 56dp threshold is reached at about 71dp of finger travel.
+                    int raw = Math.min(0, (int) (e.getX() - startedTrackingX));
+                    float rubber = AndroidUtilities.dp(REPLY_RUBBER_DP);
+                    int dx = (int) (-rubber * (1 - Math.exp(raw / rubber)));
                     int dy = Math.abs((int) e.getY() - startedTrackingY);
                     if (getScrollState() == SCROLL_STATE_IDLE && maybeStartTrackingSlidingView && !startedTrackingSlidingView && dx <= -AndroidUtilities.getPixelsInCM(0.4f, true) && Math.abs(dx) / 3 > dy) {
                         MotionEvent event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -5213,7 +5289,7 @@ public class ChatActivity extends BaseFragment implements
                             getParent().requestDisallowInterceptTouchEvent(true);
                         }
                     } else if (startedTrackingSlidingView) {
-                        if (Math.abs(dx) >= AndroidUtilities.dp(50)) {
+                        if (Math.abs(dx) >= replyThreshold) {
                             if (!wasTrackingVibrate) {
                                 try {
                                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -5223,6 +5299,14 @@ public class ChatActivity extends BaseFragment implements
                         } else {
                             wasTrackingVibrate = false;
                         }
+                        long now = SystemClock.elapsedRealtime();
+                        if (lastSlideTime != 0 && now > lastSlideTime) {
+                            float v = (dx - lastSlideDx) / (now - lastSlideTime);
+                            // Smooth and clamp: touch samples are noisy.
+                            slideVelocity = Math.max(-5f, Math.min(5f, slideVelocity * 0.5f + v * 0.5f));
+                        }
+                        lastSlideDx = dx;
+                        lastSlideTime = now;
                         slidingViewSetOffset(dx);
                         MessageObject messageObject = getSlidingMessageObject();
                         if (messageObject != null && (messageObject.isRoundVideo() || messageObject.isVideo())) {
@@ -5234,7 +5318,13 @@ public class ChatActivity extends BaseFragment implements
                         invalidate();
                     }
                 } else if (slidingView != null && (e == null || e.getPointerId(0) == startedTrackingPointerId && (e.getAction() == MotionEvent.ACTION_CANCEL || e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_POINTER_UP))) {
-                    if (e != null && e.getAction() != MotionEvent.ACTION_CANCEL && Math.abs(getSlidingNonAnimationTranslationX(false)) >= AndroidUtilities.dp(50)) {
+                    // A finger held still before release carries no momentum.
+                    float velocity = SystemClock.elapsedRealtime() - lastSlideTime > 100 ? 0 : slideVelocity;
+                    float projected = getSlidingNonAnimationTranslationX(false) + velocity * REPLY_PROJECTION_MS;
+                    lastSlideTime = 0;
+                    slideVelocity = 0;
+                    // Position or momentum: a short, sharp flick counts too.
+                    if (e != null && e.getAction() != MotionEvent.ACTION_CANCEL && Math.abs(projected) >= replyThreshold) {
                         MessageObject message = getSlidingMessageObject();
                         final boolean allowReplyOnOpenTopic = canSendMessageToTopic(message);
                         if (
@@ -5270,6 +5360,9 @@ public class ChatActivity extends BaseFragment implements
                     endTrackingX = slidingViewGetOffsetX();
                     if (endTrackingX == 0) {
                         slidingView = null;
+                    } else {
+                        // Settle on a spring that carries on from the finger's own speed.
+                        startReplySettle(slidingView, endTrackingX, velocity * 1000f);
                     }
                     lastTrackingAnimationTime = System.currentTimeMillis();
                     trackAnimationProgress = 0.0f;
@@ -5398,33 +5491,7 @@ public class ChatActivity extends BaseFragment implements
                 super.onDraw(c);
                 if (slidingView != null) {
                     float translationX = slidingViewGetOffsetX();
-                    if (!maybeStartTrackingSlidingView && !startedTrackingSlidingView && endTrackingX != 0 && translationX != 0) {
-                        long newTime = System.currentTimeMillis();
-                        long dt = newTime - lastTrackingAnimationTime;
-                        trackAnimationProgress += dt / 180.0f;
-                        if (trackAnimationProgress > 1.0f) {
-                            trackAnimationProgress = 1.0f;
-                        }
-                        lastTrackingAnimationTime = newTime;
-                        translationX = endTrackingX * (1.0f - AndroidUtilities.decelerateInterpolator.getInterpolation(trackAnimationProgress));
-                        if (translationX == 0) {
-                            endTrackingX = 0;
-                        }
-                        if (slidingView instanceof ChatMessageCell) {
-                            setGroupTranslationX((ChatMessageCell) slidingView, translationX);
-                        }
-                        slidingViewSetOffset(translationX);
-                        MessageObject messageObject = getSlidingMessageObject();
-                        if (messageObject != null && (messageObject.isRoundVideo() || messageObject.isVideo())) {
-                            updateTextureViewPosition(false, false);
-                        }
-
-                        if (trackAnimationProgress == 1f || trackAnimationProgress == 0f) {
-                            slidingViewSetOffset(0);
-                            slidingView = null;
-                        }
-                        invalidate();
-                    }
+                    // The settle after release runs on replySettleSpring; only the icon is drawn here.
                     drawReplyButton(c);
                 }
 
