@@ -45,8 +45,10 @@ public final class AiClient {
      *         rejects the request.
      */
     public static String complete(AiProvider provider, String systemPrompt, String prompt) throws AiException {
-        final String apiKey = AiSettings.apiKey(provider);
-        if (apiKey.isEmpty()) {
+        // Gemini can be reached with a Google account token instead of a key.
+        final boolean googleAccount = provider == AiProvider.GEMINI && AiSettings.usesGeminiOAuth();
+        final String credential = googleAccount ? AiSettings.geminiOAuthToken() : AiSettings.apiKey(provider);
+        if (credential == null || credential.isEmpty()) {
             throw new AiException("No API key set for " + provider.displayName);
         }
         final String model = AiSettings.model(provider);
@@ -63,7 +65,7 @@ public final class AiClient {
             body = openAiBody(model, systemPrompt, prompt);
         }
 
-        final String response = post(url, body, provider, apiKey);
+        final String response = post(url, body, provider, credential, googleAccount);
         final String text = provider == AiProvider.GEMINI
                 ? extractGeminiText(response)
                 : extractOpenAiText(response);
@@ -106,7 +108,8 @@ public final class AiClient {
         return sb.toString();
     }
 
-    private static String post(String url, String body, AiProvider provider, String apiKey) throws AiException {
+    private static String post(String url, String body, AiProvider provider, String credential, boolean googleAccount)
+            throws AiException {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
@@ -115,10 +118,13 @@ public final class AiClient {
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            if (provider == AiProvider.GEMINI) {
-                connection.setRequestProperty("x-goog-api-key", apiKey);
+            if (googleAccount) {
+                // OAuth access token from Google sign-in; billed to the user's Cloud project.
+                connection.setRequestProperty("Authorization", "Bearer " + credential);
+            } else if (provider == AiProvider.GEMINI) {
+                connection.setRequestProperty("x-goog-api-key", credential);
             } else {
-                connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+                connection.setRequestProperty("Authorization", "Bearer " + credential);
             }
 
             final byte[] payload = body.getBytes(StandardCharsets.UTF_8);

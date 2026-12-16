@@ -14,9 +14,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import android.content.Intent;
+
 import org.telegram.ai.AiProvider;
 import org.telegram.ai.AiSettings;
 import org.telegram.ai.AiThemeDesigner;
+import org.telegram.ai.GoogleAiAuth;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
@@ -46,6 +49,7 @@ public class AiDesignerActivity extends BaseFragment {
     private EditTextBoldCursor promptField;
     private TextSettingsCell providerCell;
     private ButtonWithCounterView generateButton;
+    private TextSettingsCell googleCell;
     private TextView statusView;
 
     private boolean generating;
@@ -81,6 +85,11 @@ public class AiDesignerActivity extends BaseFragment {
         providerCell.setBackground(Theme.getSelectorDrawable(false));
         providerCell.setOnClickListener(v -> showProviderPicker());
         content.addView(providerCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        googleCell = new TextSettingsCell(context);
+        googleCell.setBackground(Theme.getSelectorDrawable(false));
+        googleCell.setOnClickListener(v -> toggleGoogleSignIn());
+        content.addView(googleCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         apiKeyField = addField(context, content, "API key", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         modelField = addField(context, content, "Model id", InputType.TYPE_CLASS_TEXT);
@@ -171,8 +180,71 @@ public class AiDesignerActivity extends BaseFragment {
                 .show();
     }
 
+    /** Google sign-in is offered only for Gemini, the one vendor that accepts it. */
+    private void bindGoogleCell() {
+        if (googleCell == null) {
+            return;
+        }
+        final boolean gemini = provider == AiProvider.GEMINI;
+        googleCell.setVisibility(gemini ? View.VISIBLE : View.GONE);
+        if (!gemini) {
+            return;
+        }
+        final boolean signedIn = AiSettings.usesGeminiOAuth();
+        googleCell.setTextAndValue(
+                signedIn ? "Sign out of Google" : "Sign in with Google",
+                signedIn ? "Billed to your Google Cloud project" : "Uses your Google account instead of an API key",
+                true);
+    }
+
+    private void toggleGoogleSignIn() {
+        if (AiSettings.usesGeminiOAuth()) {
+            AiSettings.clearGeminiOAuth();
+            bindGoogleCell();
+            showStatus("Signed out of Google", false);
+            return;
+        }
+        signInWithGoogle(null);
+    }
+
+    /**
+     * Runs Google's sign-in, then calls {@code then} (may be null) once a token is
+     * stored. Failures are shown on the status line and {@code then} is skipped.
+     */
+    private void signInWithGoogle(Runnable then) {
+        showStatus("Opening Google sign-in\u2026", false);
+        GoogleAiAuth.authorize(this, new GoogleAiAuth.Callback() {
+            @Override
+            public void onToken(String accessToken) {
+                if (isFinishing()) {
+                    return;
+                }
+                bindGoogleCell();
+                showStatus("Signed in with Google", false);
+                if (then != null) {
+                    then.run();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (isFinishing()) {
+                    return;
+                }
+                showStatus(message, true);
+            }
+        });
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        super.onActivityResultFragment(requestCode, resultCode, data);
+        GoogleAiAuth.onActivityResult(getParentActivity(), requestCode, data);
+    }
+
     /** Fills the fields from what is stored for the selected vendor. */
     private void bindProvider() {
+        bindGoogleCell();
         providerCell.setTextAndValue("Vendor", provider.displayName, true);
         apiKeyField.setText(AiSettings.apiKey(provider));
         modelField.setText(AiSettings.model(provider));
@@ -199,6 +271,16 @@ public class AiDesignerActivity extends BaseFragment {
             return;
         }
 
+        // A Google token expires after about an hour; get a fresh one before the call.
+        if (provider == AiProvider.GEMINI && AiSettings.usesGeminiOAuth()
+                && !AiSettings.hasFreshGeminiOAuthToken(System.currentTimeMillis())) {
+            signInWithGoogle(() -> startGeneration(prompt));
+            return;
+        }
+        startGeneration(prompt);
+    }
+
+    private void startGeneration(String prompt) {
         generating = true;
         generateButton.setLoading(true);
         showStatus("Asking " + provider.displayName + "…", false);
