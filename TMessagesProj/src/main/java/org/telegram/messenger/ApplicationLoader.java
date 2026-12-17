@@ -379,6 +379,8 @@ public class ApplicationLoader extends Application {
 
         LauncherIconController.tryFixLauncherIconIfNeeded();
         ProxyRotationController.init();
+        // AyuGram: fetch incoming media early, so a message deleted later still has its file.
+        com.radolyn.ayugram.messages.AyuMediaPreloader.start();
 
         //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
         //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);

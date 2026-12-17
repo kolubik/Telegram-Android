@@ -6418,7 +6418,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (checkViewer && viewerObject != null && viewerObject.currentAccount == currentAccount && viewerObject.getDialogId() == dialogId && mids.contains(viewerObject.getId())) {
                             final int id = viewerObject.getId();
                             mids.remove((Integer) id);
-                            viewerObject.forceExpired = true;
+                            viewerObject.forceExpired = !com.radolyn.ayugram.AyuHooks.keepOnceMedia();
                             final long taskId = createDeleteShowOnceTask(dialogId, id);
                             SecretMediaViewer.getInstance().setOnClose(() -> doDeleteShowOnceTask(taskId, dialogId, id));
                             getNotificationCenter().postNotificationName(NotificationCenter.updateMessageMedia, viewerObject.messageOwner);
@@ -12626,6 +12626,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public long createDeleteShowOnceTask(long dialogId, int mid) {
+        // AyuGram: the user has just viewed one-time media; keep the file and the message.
+        com.radolyn.ayugram.AyuHooks.onOnceMediaViewed(currentAccount, dialogId, mid);
         NativeByteBuffer data = null;
         try {
             data = new NativeByteBuffer(16);
@@ -12640,6 +12642,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public void doDeleteShowOnceTask(long taskId, long dialogId, int mid) {
         getMessagesStorage().removePendingTask(taskId);
+        if (com.radolyn.ayugram.AyuHooks.keepOnceMedia()) {
+            return; // AyuGram: one-time media stays, so it can be opened again
+        }
         ArrayList<Integer> mids = new ArrayList<>();
         mids.add(mid);
         getMessagesStorage().emptyMessagesMedia(dialogId, mids);

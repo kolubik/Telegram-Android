@@ -79,8 +79,20 @@ public class AyuSettingsActivity extends BaseFragment {
         toggle(context, content, R.string.AyuSaveEdited, "saveMessagesHistory", AyuConfig.saveMessagesHistory, true);
         toggle(context, content, R.string.AyuSaveMedia, "saveMedia", AyuConfig.saveMedia, true);
         toggle(context, content, R.string.AyuSaveReactions, "saveReactions", AyuConfig.saveReactions, true);
-        toggle(context, content, R.string.AyuSaveForBots, "saveForBots", AyuConfig.saveForBots, false);
+        toggle(context, content, R.string.AyuSaveForBots, "saveForBots", AyuConfig.saveForBots, true);
+        toggle(context, content, R.string.AyuKeepOnce, "keepOnceMedia", AyuConfig.keepOnceMedia, false);
         info(context, content, R.string.AyuSavingInfo);
+
+        header(context, content, R.string.AyuPreloadHeader);
+        toggle(context, content, R.string.AyuPreload, "preloadMedia", AyuConfig.preloadMedia, true);
+        toggle(context, content, R.string.AyuPreloadPhotos, "preloadPhotos", AyuConfig.preloadPhotos, true);
+        toggle(context, content, R.string.AyuPreloadVideos, "preloadVideos", AyuConfig.preloadVideos, true);
+        toggle(context, content, R.string.AyuPreloadRounds, "preloadRounds", AyuConfig.preloadRounds, true);
+        toggle(context, content, R.string.AyuPreloadVoices, "preloadVoices", AyuConfig.preloadVoices, true);
+        toggle(context, content, R.string.AyuPreloadPrivateOnly, "preloadPrivateOnly", AyuConfig.preloadPrivateOnly, true);
+        toggle(context, content, R.string.AyuPreloadWifiOnly, "preloadWifiOnly", AyuConfig.preloadWifiOnly, true);
+        sizeLimit(context, content);
+        info(context, content, R.string.AyuPreloadInfo);
 
         final ScrollView scroll = new ScrollView(context);
         scroll.addView(content, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0));
@@ -89,6 +101,33 @@ public class AyuSettingsActivity extends BaseFragment {
         root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         fragmentView = root;
         return fragmentView;
+    }
+
+    /** The size cap: a plain list, since a slider for five values is more UI than it is worth. */
+    private void sizeLimit(Context context, LinearLayout parent) {
+        final int[] options = {5, 15, 30, 50, 100};
+        final org.telegram.ui.Cells.TextSettingsCell cell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        cell.setBackground(Theme.getSelectorDrawable(true));
+        cell.setTextAndValue(LocaleController.getString(R.string.AyuPreloadLimit),
+                LocaleController.formatString(R.string.AyuPreloadLimitValue, AyuConfig.preloadMaxMb), false);
+        cell.setOnClickListener(v -> {
+            if (getParentActivity() == null) {
+                return;
+            }
+            final CharSequence[] items = new CharSequence[options.length];
+            for (int i = 0; i < options.length; i++) {
+                items[i] = LocaleController.formatString(R.string.AyuPreloadLimitValue, options[i]);
+            }
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.AyuPreloadLimit))
+                    .setItems(items, (dialog, which) -> {
+                        AyuConfig.setPreloadMaxMb(options[which]);
+                        cell.setTextAndValue(LocaleController.getString(R.string.AyuPreloadLimit),
+                                LocaleController.formatString(R.string.AyuPreloadLimitValue, AyuConfig.preloadMaxMb), false);
+                    })
+                    .show();
+        });
+        parent.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
     }
 
     private void ghostDetail(Context context, LinearLayout parent, int textRes, String key, boolean value, boolean divider) {

@@ -63,6 +63,54 @@ public final class AyuHooks {
         }
     }
 
+    /**
+     * On the storage queue, before Telegram strips a message's media: one-time
+     * media that was viewed, and secret-chat media whose timer ran out. Keeps a
+     * copy, including the file, so the message comes back with a "deleted" mark.
+     */
+    public static void beforeMediaWiped(int account, long dialogId, int messageId, TLRPC.Message message) {
+        try {
+            if (message == null || !AyuConfig.keepOnceMedia()) {
+                return;
+            }
+            final long dialog = dialogId != 0 ? dialogId : MessageObject.getDialogId(message);
+            final long topicId = MessageObject.getTopicId(account, message, MessagesController.getInstance(account).isForum(dialog));
+            final int now = (int) (System.currentTimeMillis() / 1000);
+            AyuMessagesController.getInstance().onMessageDeleted(
+                    new AyuSavePreferences(message, account, dialog, topicId, messageId, now), true);
+        } catch (Exception e) {
+            FileLog.e("AyuGram: beforeMediaWiped", e);
+        }
+    }
+
+    /**
+     * From the main thread, when one-time media has just been viewed and Telegram
+     * is about to expire it. Copies the file out of Telegram's cache, which is
+     * cleaned behind the app's back, and keeps the message as a saved copy.
+     */
+    public static void onOnceMediaViewed(int account, long dialogId, int messageId) {
+        try {
+            if (!AyuConfig.keepOnceMedia()) {
+                return;
+            }
+            final MessagesStorage storage = MessagesStorage.getInstance(account);
+            final ArrayList<Integer> ids = new ArrayList<>(1);
+            ids.add(messageId);
+            storage.getStorageQueue().postRunnable(() -> {
+                for (TLRPC.Message message : storage.getMessagesForAyuOnQueue(dialogId, ids)) {
+                    beforeMediaWiped(account, dialogId, messageId, message);
+                }
+            });
+        } catch (Exception e) {
+            FileLog.e("AyuGram: onOnceMediaViewed", e);
+        }
+    }
+
+    /** True when one-time media must stay in the chat after it is viewed. */
+    public static boolean keepOnceMedia() {
+        return AyuConfig.keepOnceMedia();
+    }
+
     /** On the storage queue, before Telegram overwrites a message with its edited version. */
     public static void onMessageEdited(int account, long dialogId, TLRPC.Message oldMessage, TLRPC.Message newMessage, boolean sameMedia) {
         try {

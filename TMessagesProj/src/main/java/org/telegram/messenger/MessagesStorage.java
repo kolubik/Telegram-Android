@@ -5553,6 +5553,8 @@ public class MessagesStorage extends BaseController {
                         TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
                         message.readAttachPath(data, getUserConfig().clientUserId);
                         data.reuse();
+                        // AyuGram: one-time and expiring media is kept before it is stripped.
+                        com.radolyn.ayugram.AyuHooks.beforeMediaWiped(currentAccount, dialogId, cursor.intValue(1), message);
                         if (message.media != null) {
                             if (!addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, true)) {
                                 continue;

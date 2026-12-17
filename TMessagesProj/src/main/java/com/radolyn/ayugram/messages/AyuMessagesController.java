@@ -86,8 +86,17 @@ public final class AyuMessagesController {
     }
 
     public void onMessageDeleted(AyuSavePreferences prefs) {
+        onMessageDeleted(prefs, false);
+    }
+
+    /**
+     * @param force keep the message even when "save deleted messages" is off:
+     *              used for one-time media, which has its own switch.
+     */
+    public void onMessageDeleted(AyuSavePreferences prefs, boolean force) {
         try {
-            if (prefs.getMessage() == null || !AyuConfig.saveDeletedMessageFor(prefs.getAccountId(), prefs.getDialogId())) {
+            if (prefs.getMessage() == null
+                    || !force && !AyuConfig.saveDeletedMessageFor(prefs.getAccountId(), prefs.getDialogId())) {
                 return;
             }
             final AyuStore store = AyuStore.get();

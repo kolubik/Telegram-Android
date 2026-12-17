@@ -20,6 +20,20 @@ public final class AyuConfig {
     public static volatile boolean saveMedia;
     public static volatile boolean saveReactions;
     public static volatile boolean saveForBots;
+    /** One-time media (photos, videos, round videos, voice) stays after it is viewed. */
+    public static volatile boolean keepOnceMedia;
+
+    // Pre-downloading incoming media, so a deleted message still has its file.
+    public static volatile boolean preloadMedia;
+    public static volatile boolean preloadPhotos;
+    public static volatile boolean preloadVideos;
+    public static volatile boolean preloadRounds;
+    public static volatile boolean preloadVoices;
+    /** Private chats only: a channel's videos would cost a lot of traffic. */
+    public static volatile boolean preloadPrivateOnly;
+    public static volatile boolean preloadWifiOnly;
+    /** Files bigger than this are left alone. */
+    public static volatile int preloadMaxMb;
 
     // Ghost mode: each is what Telegram normally sends; ghost mode turns all three off.
     public static volatile boolean sendReadPackets;
@@ -45,6 +59,15 @@ public final class AyuConfig {
         saveMedia = p.getBoolean("saveMedia", true);
         saveReactions = p.getBoolean("saveReactions", true);
         saveForBots = p.getBoolean("saveForBots", false);
+        keepOnceMedia = p.getBoolean("keepOnceMedia", true);
+        preloadMedia = p.getBoolean("preloadMedia", true);
+        preloadPhotos = p.getBoolean("preloadPhotos", true);
+        preloadVideos = p.getBoolean("preloadVideos", true);
+        preloadRounds = p.getBoolean("preloadRounds", true);
+        preloadVoices = p.getBoolean("preloadVoices", true);
+        preloadPrivateOnly = p.getBoolean("preloadPrivateOnly", true);
+        preloadWifiOnly = p.getBoolean("preloadWifiOnly", false);
+        preloadMaxMb = p.getInt("preloadMaxMb", 30);
         sendReadPackets = p.getBoolean("sendReadPackets", true);
         sendOnlinePackets = p.getBoolean("sendOnlinePackets", true);
         sendUploadProgress = p.getBoolean("sendUploadProgress", true);
@@ -60,6 +83,14 @@ public final class AyuConfig {
             case "saveMedia": saveMedia = value; break;
             case "saveReactions": saveReactions = value; break;
             case "saveForBots": saveForBots = value; break;
+            case "keepOnceMedia": keepOnceMedia = value; break;
+            case "preloadMedia": preloadMedia = value; break;
+            case "preloadPhotos": preloadPhotos = value; break;
+            case "preloadVideos": preloadVideos = value; break;
+            case "preloadRounds": preloadRounds = value; break;
+            case "preloadVoices": preloadVoices = value; break;
+            case "preloadPrivateOnly": preloadPrivateOnly = value; break;
+            case "preloadWifiOnly": preloadWifiOnly = value; break;
             case "sendReadPackets": sendReadPackets = value; break;
             case "sendOnlinePackets": sendOnlinePackets = value; break;
             case "sendUploadProgress": sendUploadProgress = value; break;
@@ -76,12 +107,35 @@ public final class AyuConfig {
             case "saveMedia": return saveMedia;
             case "saveReactions": return saveReactions;
             case "saveForBots": return saveForBots;
+            case "keepOnceMedia": return keepOnceMedia;
+            case "preloadMedia": return preloadMedia;
+            case "preloadPhotos": return preloadPhotos;
+            case "preloadVideos": return preloadVideos;
+            case "preloadRounds": return preloadRounds;
+            case "preloadVoices": return preloadVoices;
+            case "preloadPrivateOnly": return preloadPrivateOnly;
+            case "preloadWifiOnly": return preloadWifiOnly;
             case "sendReadPackets": return sendReadPackets;
             case "sendOnlinePackets": return sendOnlinePackets;
             case "sendUploadProgress": return sendUploadProgress;
             default: throw new IllegalArgumentException(key);
         }
     }
+
+    public static void setPreloadMaxMb(int mb) {
+        load();
+        preloadMaxMb = Math.max(1, mb);
+        prefs().edit().putInt("preloadMaxMb", preloadMaxMb).apply();
+    }
+
+    /** True when one-time media must survive being viewed. Safe to call from any thread. */
+    public static boolean keepOnceMedia() {
+        load();
+        return keepOnceMedia;
+    }
+
+    /** How many files the preloader has asked for, for the diagnostics line. */
+    public static void countPreloaded(int n) { bump("diagPreloaded", n); }
 
     // Diagnostics shown in AyuGram settings: where in the chain deleted messages stop.
     public static void countDeletesSeen(int n) { bump("diagDeletesSeen", n); }
