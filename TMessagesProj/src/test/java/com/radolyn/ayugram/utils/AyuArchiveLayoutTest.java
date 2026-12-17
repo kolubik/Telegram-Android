@@ -79,6 +79,19 @@ public class AyuArchiveLayoutTest {
     }
 
     @Test
+    public void eachGroupOpensWithItsAuthor() {
+        List<AyuArchiveLayout.Entry> entries = new ArrayList<>();
+        entries.add(new AyuArchiveLayout.Entry(7, false, DAY1, 100));      // message 100, v1
+        entries.add(new AyuArchiveLayout.Entry(7, false, DAY1, 100));      // message 100, v2
+        entries.add(new AyuArchiveLayout.Entry(7, false, DAY1 + 60, 101)); // same author, next message
+        List<AyuArchiveLayout.Row> rows = AyuArchiveLayout.layout(entries, UTC);
+        assertEquals(4, rows.size());
+        assertMessage(rows.get(1), 0, true);
+        assertMessage(rows.get(2), 1, false);
+        assertMessage(rows.get(3), 2, true);
+    }
+
+    @Test
     public void emptyArchiveHasNoRows() {
         assertTrue(AyuArchiveLayout.layout(new ArrayList<>(), UTC).isEmpty());
     }

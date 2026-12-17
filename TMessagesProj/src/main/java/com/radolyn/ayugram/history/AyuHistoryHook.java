@@ -169,6 +169,25 @@ public final class AyuHistoryHook {
         }
     }
 
+    /**
+     * Rebuilds a message from any kept row, a deleted one or an earlier version, to open its
+     * media in Telegram's own viewer and player. Copies a kept photo back into the cache, so
+     * call it off the main thread.
+     */
+    public static MessageObject toViewableMessage(int account, com.radolyn.ayugram.database.AyuMessageBase row) {
+        try {
+            final TLRPC.TL_message msg = new TLRPC.TL_message();
+            AyuMessageUtils.map(row, msg, account);
+            AyuMessageUtils.mapMedia(row, msg);
+            final MessageObject restored = new MessageObject(account, msg, false, true);
+            restored.ayuDeleted = row instanceof com.radolyn.ayugram.database.DeletedMessage;
+            return restored;
+        } catch (Exception e) {
+            Log.e(TAG, "could not rebuild kept message " + row.messageId, e);
+            return null;
+        }
+    }
+
     private static TLRPC.TL_messageReactions toReactions(List<DeletedMessageReaction> saved) {
         if (saved == null || saved.isEmpty()) {
             return null;

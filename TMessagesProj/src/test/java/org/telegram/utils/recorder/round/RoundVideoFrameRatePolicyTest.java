@@ -62,6 +62,34 @@ public class RoundVideoFrameRatePolicyTest {
     }
 
     @Test
+    public void roundIsCutOnlyFromStreamsAtLeastAsBigAsTheOutputAndUnderTheCap() {
+        assertTrue(RoundVideoFrameRatePolicy.canCutRound(1280, 720, 720));
+        assertTrue(RoundVideoFrameRatePolicy.canCutRound(640, 480, 480));
+        assertFalse("too small for 720", RoundVideoFrameRatePolicy.canCutRound(640, 480, 720));
+        assertTrue(RoundVideoFrameRatePolicy.canCutRound(1920, 1080, 720));
+        assertFalse("over the bandwidth cap", RoundVideoFrameRatePolicy.canCutRound(3840, 2160, 720));
+        assertTrue(RoundVideoFrameRatePolicy.isWithinSourceLimit(1920, 1088));
+        assertFalse(RoundVideoFrameRatePolicy.isWithinSourceLimit(1920, 1200));
+    }
+
+    @Test
+    public void bestFpsStepsDownLikeTheRecorder() {
+        assertEquals(120, RoundVideoFrameRatePolicy.bestFps(120, true, true));
+        assertEquals(60, RoundVideoFrameRatePolicy.bestFps(120, false, true));
+        assertEquals(30, RoundVideoFrameRatePolicy.bestFps(120, false, false));
+        assertEquals("cap 60 ignores a high-speed mode", 60, RoundVideoFrameRatePolicy.bestFps(60, true, true));
+        assertEquals(30, RoundVideoFrameRatePolicy.bestFps(30, true, true));
+    }
+
+    @Test
+    public void sessionTakesTheSlowerCamera() {
+        assertEquals(120, RoundVideoFrameRatePolicy.sessionFps(120, 120, 120));
+        assertEquals(60, RoundVideoFrameRatePolicy.sessionFps(120, 60, 120));
+        assertEquals(30, RoundVideoFrameRatePolicy.sessionFps(120, 120, 30));
+        assertEquals(60, RoundVideoFrameRatePolicy.sessionFps(60, 120, 120));
+    }
+
+    @Test
     public void fromValueFindsEachRate() {
         for (FrameRate rate : FrameRate.values()) {
             assertEquals(rate, RoundVideoFrameRatePolicy.fromValue(rate.getValue()));

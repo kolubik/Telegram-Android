@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -13,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.Utilities;
 import org.telegram.utils.settings.SharedSettings;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -23,6 +25,7 @@ import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.utils.recorder.round.RoundVideoCameraProbe;
 import org.telegram.utils.recorder.round.RoundVideoFrameRatePolicy;
 import org.telegram.utils.recorder.round.RoundVideoSession;
 
@@ -45,11 +48,12 @@ public class RoundVideoSettingsActivity extends BaseFragment {
     private static final int ROW_QUALITY_INFO = 7;
     private static final int ROW_FRAME_RATE_HEADER = 8;
     private static final int ROW_FRAME_RATE = 9;
-    private static final int ROW_FRAME_RATE_INFO = 10;
-    private static final int ROW_COMPOSITION_HEADER = 11;
-    private static final int ROW_COMPOSITION = 12;
-    private static final int ROW_COMPOSITION_INFO = 13;
-    private static final int ROW_COUNT = 14;
+    private static final int ROW_CAMERA_CHECK = 10;
+    private static final int ROW_FRAME_RATE_INFO = 11;
+    private static final int ROW_COMPOSITION_HEADER = 12;
+    private static final int ROW_COMPOSITION = 13;
+    private static final int ROW_COMPOSITION_INFO = 14;
+    private static final int ROW_COUNT = 15;
 
     private static final int[] BITRATES = {
             750_000,
@@ -238,7 +242,82 @@ public class RoundVideoSettingsActivity extends BaseFragment {
         } else if (position == ROW_COMPOSITION) {
             SharedSettings.roundVideoComposition.set(!SharedSettings.roundVideoComposition.get());
             adapter.notifyItemChanged(position);
+        } else if (position == ROW_CAMERA_CHECK) {
+            checkCamera();
         }
+    }
+
+    /** Asks the cameras off the main thread and shows what a recording would get. */
+    private void checkCamera() {
+        final Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        final RoundVideoSession.OutputResolution output = SharedSettings.roundVideoOutputResolution.get();
+        final RoundVideoSession.FrameRate requested = SharedSettings.roundVideoFrameRate.get();
+        final Context appContext = context.getApplicationContext();
+        Utilities.globalQueue.postRunnable(() -> {
+            CharSequence message;
+            try {
+                message = describe(RoundVideoCameraProbe.probe(appContext, output, requested));
+            } catch (Exception e) {
+                message = LocaleController.formatString(R.string.RoundVideoCheckFailed, String.valueOf(e.getMessage()));
+            }
+            final CharSequence text = message;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (getParentActivity() == null) {
+                    return;
+                }
+                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                builder.setTitle(LocaleController.getString(R.string.RoundVideoCheck));
+                builder.setMessage(text);
+                builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                builder.setNeutralButton(LocaleController.getString(R.string.Copy), (dialog, which) ->
+                        AndroidUtilities.addToClipboard(text));
+                showDialog(builder.create());
+            });
+        });
+    }
+
+    private static CharSequence describe(RoundVideoCameraProbe.Report report) {
+        StringBuilder text = new StringBuilder();
+        String settings = report.output.getSize() + "p, " + report.requested.getValue() + " FPS";
+        text.append(LocaleController.formatString(R.string.RoundVideoCheckResult, settings, report.result));
+        if (report.requested.getValue() > report.cap) {
+            text.append(' ').append(LocaleController.getString(R.string.RoundVideoCheckOutputLimit));
+        }
+        if (report.result < report.cap) {
+            text.append(' ');
+            if (!report.hasFront || !report.hasBack) {
+                text.append(LocaleController.getString(R.string.RoundVideoCheckMissingCamera));
+            } else if (report.frontBest <= report.backBest) {
+                text.append(LocaleController.formatString(R.string.RoundVideoCheckFrontLimit, report.frontBest));
+            } else {
+                text.append(LocaleController.formatString(R.string.RoundVideoCheckBackLimit, report.backBest));
+            }
+        }
+        for (RoundVideoCameraProbe.Camera camera : report.cameras) {
+            text.append("\n\n");
+            text.append(LocaleController.formatString(
+                    camera.front ? R.string.RoundVideoCheckFront : R.string.RoundVideoCheckBack,
+                    camera.id, camera.hardwareLevel));
+            text.append('\n').append("120 FPS: ");
+            if (camera.can120) {
+                text.append(LocaleController.getString(R.string.RoundVideoCheckYes))
+                        .append(" (").append(TextUtils.join(", ", camera.sizes120)).append(')');
+            } else if (!camera.highSpeedMode) {
+                text.append(LocaleController.getString(R.string.RoundVideoCheckNoHighSpeed));
+            } else if (camera.sizes120.isEmpty()) {
+                text.append(LocaleController.getString(R.string.RoundVideoCheckNo120));
+            } else {
+                text.append(LocaleController.formatString(R.string.RoundVideoCheckTooSmall,
+                        TextUtils.join(", ", camera.sizes120), report.output.getSize() + "p"));
+            }
+            text.append('\n').append("60 FPS: ").append(LocaleController.getString(
+                    camera.can60 ? R.string.RoundVideoCheckYes : R.string.RoundVideoCheckNo));
+        }
+        text.append("\n\n").append(LocaleController.getString(R.string.RoundVideoCheckNote));
+        return text;
     }
 
     private void showChoice(int titleResId, CharSequence[] choices, ChoiceHandler handler) {
@@ -377,8 +456,10 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                     cell.setTextAndValue(
                             LocaleController.getString(R.string.RoundVideoFrameRate),
                             rate.getValue() + " FPS",
-                            false
+                            true
                     );
+                } else if (position == ROW_CAMERA_CHECK) {
+                    cell.setText(LocaleController.getString(R.string.RoundVideoCheck), false);
                 } else {
                     cell.setTextAndValue(
                             LocaleController.getString(R.string.RoundVideoBitrate),

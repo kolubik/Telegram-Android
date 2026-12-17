@@ -28,11 +28,22 @@ public final class AyuArchiveLayout {
         public final long fromId;
         public final boolean out;
         public final int date;
+        /**
+         * Bubbles of one group belong together, such as the versions of one edited message:
+         * a new group always shows its author. 0 puts every entry in a group of its own kind,
+         * runs then form by author alone.
+         */
+        public final long group;
 
         public Entry(long fromId, boolean out, int date) {
+            this(fromId, out, date, 0);
+        }
+
+        public Entry(long fromId, boolean out, int date, long group) {
             this.fromId = fromId;
             this.out = out;
             this.date = date;
+            this.group = group;
         }
     }
 
@@ -98,6 +109,7 @@ public final class AyuArchiveLayout {
         Calendar calendar = Calendar.getInstance(zone);
         int previousDay = Integer.MIN_VALUE;
         long previousAuthor = 0;
+        long previousGroup = 0;
         boolean previousOut = false;
         boolean hasPrevious = false;
         for (int i = 0; i < entries.size(); i++) {
@@ -110,9 +122,11 @@ public final class AyuArchiveLayout {
             }
             boolean sameAuthor = hasPrevious
                     && entry.out == previousOut
-                    && (entry.out || entry.fromId == previousAuthor);
+                    && (entry.out || entry.fromId == previousAuthor)
+                    && entry.group == previousGroup;
             rows.add(new Row(Row.MESSAGE, i, entry.date, newDay || !sameAuthor));
             previousAuthor = entry.fromId;
+            previousGroup = entry.group;
             previousOut = entry.out;
             hasPrevious = true;
         }

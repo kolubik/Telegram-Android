@@ -133,8 +133,8 @@ final class RoundVideoCameraController {
     }
 
     private static final int PREVIEW_SHORT_SIDE = 720;
-    private static final int MAXIMUM_SOURCE_SHORT_SIDE = 1088;
-    private static final int MAXIMUM_SOURCE_LONG_SIDE = 1920;
+    static final int MAXIMUM_SOURCE_SHORT_SIDE = 1088;
+    static final int MAXIMUM_SOURCE_LONG_SIDE = 1920;
     private static final int MAXIMUM_CROP_OVERSIZE_PERCENT = 15;
     private static final float MAXIMUM_UI_ZOOM_RATIO = 4f;
     private static final long FRAME_METRICS_PERIOD_NS = 5_000_000_000L;
@@ -2530,7 +2530,7 @@ final class RoundVideoCameraController {
 
     /** A fixed [target, target] high-speed range, else any listed range reaching the target. */
     @Nullable
-    private static Range<Integer> findHighSpeedRange(
+    static Range<Integer> findHighSpeedRange(
             @Nullable Range<Integer>[] ranges,
             int targetFps
     ) {
@@ -2637,7 +2637,7 @@ final class RoundVideoCameraController {
      * highest lower bound. The narrowest range containing the target is only the fallback.
      */
     @Nullable
-    private static Range<Integer> findBestFpsRange(
+    static Range<Integer> findBestFpsRange(
             @Nullable Range<Integer>[] ranges,
             int targetFps
     ) {
@@ -2671,7 +2671,7 @@ final class RoundVideoCameraController {
     }
 
     @NonNull
-    private static Size[] filterSizesForFrameRate(
+    static Size[] filterSizesForFrameRate(
             @NonNull StreamConfigurationMap map,
             @NonNull Size[] sizes,
             int targetFps
@@ -2868,7 +2868,7 @@ final class RoundVideoCameraController {
     }
 
     @NonNull
-    private static String hardwareLevelName(@Nullable Integer level) {
+    static String hardwareLevelName(@Nullable Integer level) {
         if (level == null) return "unknown";
         if (level == CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY) return "LEGACY";
         if (level == CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED) return "LIMITED";

@@ -208,35 +208,82 @@ public final class AyuStore extends SQLiteOpenHelper {
     /** One chat's line in the saved list. */
     public static final class SavedDialog {
         public long dialogId;
+        /** Deleted messages kept. */
         public int count;
+        /** Messages with at least one earlier version kept. */
+        public int editedCount;
         public int lastDate;
         public String lastText;
         public int lastDocumentType;
     }
 
-    /** Every chat that has something kept, the most recent first. */
+    /** Every chat that has something kept, deleted or edited, the most recent first. */
     public synchronized List<SavedDialog> getSavedDialogs(long userId) {
-        final List<SavedDialog> out = new ArrayList<>();
+        final java.util.LinkedHashMap<Long, SavedDialog> byId = new java.util.LinkedHashMap<>();
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT dialogId, COUNT(*) AS n, MAX(entityCreateDate) AS last FROM " + DELETED +
-                " WHERE userId = ? GROUP BY dialogId ORDER BY last DESC", args(userId))) {
+                " WHERE userId = ? GROUP BY dialogId", args(userId))) {
             while (c.moveToNext()) {
                 final SavedDialog d = new SavedDialog();
                 d.dialogId = c.getLong(0);
                 d.count = c.getInt(1);
                 d.lastDate = c.getInt(2);
-                out.add(d);
+                byId.put(d.dialogId, d);
             }
         }
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT dialogId, COUNT(DISTINCT messageId) AS n, MAX(entityCreateDate) AS last FROM " + EDITED +
+                " WHERE userId = ? GROUP BY dialogId", args(userId))) {
+            while (c.moveToNext()) {
+                final long dialogId = c.getLong(0);
+                SavedDialog d = byId.get(dialogId);
+                if (d == null) {
+                    d = new SavedDialog();
+                    d.dialogId = dialogId;
+                    byId.put(dialogId, d);
+                }
+                d.editedCount = c.getInt(1);
+                d.lastDate = Math.max(d.lastDate, c.getInt(2));
+            }
+        }
+        final List<SavedDialog> out = new ArrayList<>(byId.values());
+        java.util.Collections.sort(out, (a, b) -> Integer.compare(b.lastDate, a.lastDate));
         // The newest kept message of each chat, for the preview line.
         for (SavedDialog d : out) {
-            try (Cursor c = getReadableDatabase().rawQuery("SELECT text, documentType FROM " + DELETED +
+            final String table = d.count > 0 ? DELETED : EDITED;
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT text, documentType FROM " + table +
                     " WHERE userId = ? AND dialogId = ? ORDER BY entityCreateDate DESC, fakeId DESC LIMIT 1",
                     args(userId, d.dialogId))) {
                 if (c.moveToFirst()) {
                     d.lastText = c.getString(0);
                     d.lastDocumentType = c.getInt(1);
                 }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Ids of a chat's messages that have earlier versions kept, the most recently sent first,
+     * a page at a time. {@code query} matches the text of any kept version.
+     */
+    public synchronized List<Integer> getEditedMessageIds(long userId, long dialogId, String query, int limit, int offset) {
+        final List<Integer> out = new ArrayList<>();
+        final StringBuilder sql = new StringBuilder("SELECT messageId, MAX(date) AS d FROM " + EDITED +
+                " WHERE userId = ? AND dialogId = ?");
+        final List<Object> params = new ArrayList<>();
+        params.add(userId);
+        params.add(dialogId);
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append(" AND text LIKE ? ESCAPE '\\'");
+            params.add("%" + escapeLike(query.trim()) + "%");
+        }
+        sql.append(" GROUP BY messageId ORDER BY d DESC, messageId DESC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+        try (Cursor c = getReadableDatabase().rawQuery(sql.toString(), args(params.toArray()))) {
+            while (c.moveToNext()) {
+                out.add(c.getInt(0));
             }
         }
         return out;
@@ -297,11 +344,16 @@ public final class AyuStore extends SQLiteOpenHelper {
     /** Forgets everything kept for one chat. Returns the files that were pointed at. */
     public synchronized List<String> deleteDialog(long userId, long dialogId) {
         final List<String> files = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT mediaPath FROM " + DELETED +
-                " WHERE userId = ? AND dialogId = ? AND mediaPath IS NOT NULL AND mediaPath != ''",
-                args(userId, dialogId))) {
-            while (c.moveToNext()) {
-                files.add(c.getString(0));
+        // Revisions keep files of their own (a replaced photo), so both tables are swept.
+        for (String table : new String[]{DELETED, EDITED}) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT DISTINCT mediaPath FROM " + table +
+                    " WHERE userId = ? AND dialogId = ? AND mediaPath IS NOT NULL AND mediaPath != ''",
+                    args(userId, dialogId))) {
+                while (c.moveToNext()) {
+                    if (!files.contains(c.getString(0))) {
+                        files.add(c.getString(0));
+                    }
+                }
             }
         }
         final SQLiteDatabase db = getWritableDatabase();

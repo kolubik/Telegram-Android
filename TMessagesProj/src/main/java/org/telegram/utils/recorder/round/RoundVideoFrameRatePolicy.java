@@ -56,6 +56,36 @@ public final class RoundVideoFrameRatePolicy {
         return rate == RoundVideoSession.FrameRate.FPS_120;
     }
 
+    /** Whether the recorder accepts a camera stream of this size at all (its bandwidth cap). */
+    public static boolean isWithinSourceLimit(int width, int height) {
+        return Math.min(width, height) <= RoundVideoCameraController.MAXIMUM_SOURCE_SHORT_SIDE
+                && Math.max(width, height) <= RoundVideoCameraController.MAXIMUM_SOURCE_LONG_SIDE;
+    }
+
+    /** Whether a round of {@code outputSize} can be cut from a stream of this size unscaled up. */
+    public static boolean canCutRound(int width, int height, int outputSize) {
+        return Math.min(width, height) >= outputSize && isWithinSourceLimit(width, height);
+    }
+
+    /**
+     * The rate one camera ends up recording at, as the recorder picks it: 120 when the output
+     * allows it and the camera has a fitting high-speed size, else 60 with a regular range,
+     * else 30. {@code cap} is the requested rate after {@link #clamp}.
+     */
+    public static int bestFps(int cap, boolean can120, boolean can60) {
+        if (cap >= 120 && can120) return 120;
+        if (cap >= 60 && can60) return 60;
+        return 30;
+    }
+
+    /**
+     * The rate the whole session records at: both facings must deliver it, so a switch never
+     * changes the encoder. A missing facing counts as 30, as in the recorder.
+     */
+    public static int sessionFps(int cap, int frontBest, int backBest) {
+        return Math.min(cap, Math.min(frontBest, backBest));
+    }
+
     /** The rate with this many frames per second, or null when there is none. */
     @Nullable
     public static RoundVideoSession.FrameRate fromValue(int fps) {
