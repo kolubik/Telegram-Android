@@ -53,8 +53,9 @@ public final class AiSettings {
         editor.apply();
     }
 
+    /** True when the vendor can be called: a key, or for Gemini a Google sign-in. */
     public static boolean hasApiKey(AiProvider provider) {
-        return !apiKey(provider).isEmpty();
+        return !apiKey(provider).isEmpty() || provider == AiProvider.GEMINI && usesGeminiOAuth();
     }
 
     /** The model id to call, falling back to the vendor's default. */

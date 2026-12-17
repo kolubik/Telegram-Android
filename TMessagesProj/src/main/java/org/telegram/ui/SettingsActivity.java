@@ -799,6 +799,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
         // AyuGram: ghost mode and kept deleted / edited messages.
         items.add(SettingCell.Factory.of(1337, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_privacy, getString(R.string.AyuSettings), getString(R.string.AyuSettingsInfo)));
+        items.add(SettingCell.Factory.of(1338, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.msg_photo_settings, getString(R.string.AiModule), getString(R.string.AiModuleInfo)));
         items.add(SettingCell.Factory.of(5, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_sounds, getString(R.string.SettingsNotifications), getString(R.string.SettingsNotificationsInfo)));
         items.add(SettingCell.Factory.of(6, IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom, R.drawable.settings_data, getString(R.string.SettingsData), getString(R.string.SettingsDataInfo)));
         items.add(SettingCell.Factory.of(7, IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom, R.drawable.settings_folders, getString(R.string.SettingsFolders), getString(R.string.SettingsFoldersInfo)));
@@ -920,6 +921,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 1337:
                 presentSettingFragment(new com.radolyn.ayugram.ui.AyuSettingsActivity());
+                break;
+            case 1338:
+                presentSettingFragment(new AiDesignerActivity());
                 break;
             case 5:
                 presentSettingFragment(new NotificationsSettingsActivity());

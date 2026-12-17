@@ -45,13 +45,17 @@ public final class AiClient {
      *         rejects the request.
      */
     public static String complete(AiProvider provider, String systemPrompt, String prompt) throws AiException {
+        return complete(provider, AiSettings.model(provider), systemPrompt, prompt);
+    }
+
+    /** As {@link #complete(AiProvider, String, String)}, with an explicit model id. */
+    public static String complete(AiProvider provider, String model, String systemPrompt, String prompt) throws AiException {
         // Gemini can be reached with a Google account token instead of a key.
         final boolean googleAccount = provider == AiProvider.GEMINI && AiSettings.usesGeminiOAuth();
         final String credential = googleAccount ? AiSettings.geminiOAuthToken() : AiSettings.apiKey(provider);
         if (credential == null || credential.isEmpty()) {
             throw new AiException("No API key set for " + provider.displayName);
         }
-        final String model = AiSettings.model(provider);
 
         final String url;
         final String body;
@@ -62,7 +66,7 @@ public final class AiClient {
             body = geminiBody(systemPrompt, prompt);
         } else {
             url = provider.endpoint;
-            body = openAiBody(model, systemPrompt, prompt);
+            body = openAiBody(model, systemPrompt, prompt, provider == AiProvider.OPENAI);
         }
 
         final String response = post(url, body, provider, credential, googleAccount);
@@ -73,6 +77,46 @@ public final class AiClient {
             throw new AiException(provider.displayName + " returned an empty answer");
         }
         return text;
+    }
+
+    /**
+     * The raw /models listing of a vendor. Gemini and OpenAI need the key;
+     * OpenRouter's listing is public, the key is sent anyway when there is one.
+     */
+    public static String listModels(AiProvider provider) throws AiException {
+        final boolean googleAccount = provider == AiProvider.GEMINI && AiSettings.usesGeminiOAuth();
+        final String credential = googleAccount ? AiSettings.geminiOAuthToken() : AiSettings.apiKey(provider);
+        if ((credential == null || credential.isEmpty()) && provider != AiProvider.OPENROUTER) {
+            throw new AiException("No API key set for " + provider.displayName);
+        }
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(provider.modelsUrl).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            if (credential != null && !credential.isEmpty()) {
+                if (provider == AiProvider.GEMINI && !googleAccount) {
+                    connection.setRequestProperty("x-goog-api-key", credential);
+                } else {
+                    connection.setRequestProperty("Authorization", "Bearer " + credential);
+                }
+            }
+            final int status = connection.getResponseCode();
+            final String response = read(status >= 400 ? connection.getErrorStream() : connection.getInputStream());
+            if (status >= 400) {
+                throw new AiException(describeHttpError(provider, status, response));
+            }
+            return response;
+        } catch (AiException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new AiException("Could not reach " + provider.displayName + ": " + e.getMessage(), e);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     private static String geminiBody(String systemPrompt, String prompt) {
@@ -91,7 +135,7 @@ public final class AiClient {
         return sb.toString();
     }
 
-    private static String openAiBody(String model, String systemPrompt, String prompt) {
+    private static String openAiBody(String model, String systemPrompt, String prompt, boolean jsonMode) {
         final StringBuilder sb = new StringBuilder();
         sb.append("{\"model\":\"").append(JsonLite.escape(model)).append("\",");
         sb.append("\"messages\":[");
@@ -103,7 +147,10 @@ public final class AiClient {
         sb.append("{\"role\":\"user\",\"content\":\"")
           .append(JsonLite.escape(prompt))
           .append("\"}],");
-        sb.append("\"response_format\":{\"type\":\"json_object\"},");
+        // Many free OpenRouter models reject response_format; the prompt asks for JSON instead.
+        if (jsonMode) {
+            sb.append("\"response_format\":{\"type\":\"json_object\"},");
+        }
         sb.append("\"temperature\":0.7}");
         return sb.toString();
     }
@@ -125,6 +172,10 @@ public final class AiClient {
                 connection.setRequestProperty("x-goog-api-key", credential);
             } else {
                 connection.setRequestProperty("Authorization", "Bearer " + credential);
+            }
+            if (provider == AiProvider.OPENROUTER) {
+                // OpenRouter's optional app attribution headers.
+                connection.setRequestProperty("X-Title", "AyuGram fork");
             }
 
             final byte[] payload = body.getBytes(StandardCharsets.UTF_8);

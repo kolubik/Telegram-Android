@@ -2792,7 +2792,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     } else if (position == aiDesignerRow) {
                         cell.setSubtitle(null);
                         cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
-                        cell.setTextAndIcon("Design a theme with AI", R.drawable.msg_photo_settings, false);
+                        cell.setTextAndIcon(getString(R.string.AiModule), R.drawable.msg_photo_settings, false);
                     } else if (position == liteModeRow) {
                         cell.setColors(Theme.key_dialogIcon, Theme.key_windowBackgroundWhiteBlackText);
                         cell.setTextAndIcon(getString(R.string.LiteMode), R.drawable.msg2_animations, true);

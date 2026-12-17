@@ -143,6 +143,21 @@ public final class JsonLite {
         return trimmed.substring(firstNewline + 1, closing).trim();
     }
 
+    /**
+     * The JSON object inside a model's answer: strips a code fence, then keeps the
+     * outermost braces, since models often add a sentence before or after.
+     * Returns the input trimmed when it holds no braces.
+     */
+    public static String extractJsonObject(String text) {
+        final String body = stripCodeFence(text);
+        if (body == null) {
+            return null;
+        }
+        final int start = body.indexOf('{');
+        final int end = body.lastIndexOf('}');
+        return start >= 0 && end > start ? body.substring(start, end + 1) : body.trim();
+    }
+
     /** Escapes a string for embedding in a JSON document. */
     public static String escape(String value) {
         if (value == null) {
