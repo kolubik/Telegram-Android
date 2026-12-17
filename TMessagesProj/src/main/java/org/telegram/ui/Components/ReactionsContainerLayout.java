@@ -1530,10 +1530,12 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         ObjectAnimator animator;
         if (allowSmoothEnterTransition()) {
             animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 0f, 1f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
+            // The spec's tap spring, in place of a fixed overshoot: same liveliness,
+            // and it follows whatever the user set for animation feel.
+            animator.setInterpolator(org.telegram.ui.Components.Motion.SNAPPY.interpolator(250));
         } else {
             animator = ObjectAnimator.ofFloat(this, ReactionsContainerLayout.TRANSITION_PROGRESS_VALUE, 0f, 1f).setDuration(250);
-            animator.setInterpolator(new OvershootInterpolator(0.5f));
+            animator.setInterpolator(org.telegram.ui.Components.Motion.SNAPPY.interpolator(250));
         }
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -2496,7 +2498,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
             if (animated) {
                 valueAnimator = ValueAnimator.ofFloat(getScaleX(), 1f);
-                valueAnimator.setInterpolator(AndroidUtilities.overshootInterpolator);
+                valueAnimator.setInterpolator(org.telegram.ui.Components.Motion.SNAPPY.interpolator(300));
                 valueAnimator.addUpdateListener(animation -> {
                     float s = (float) animation.getAnimatedValue();
                     setScaleX(s);

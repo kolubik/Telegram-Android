@@ -36,6 +36,9 @@ public final class AyuMediaPreloader implements NotificationCenter.NotificationC
 
     /** Called once at app start. Registering touches the main thread only. */
     public static void start() {
+        // Read the switches off the main thread, before the first message makes
+        // the main thread wait for the preferences file.
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(AyuConfig::load);
         AndroidUtilities.runOnUIThread(() -> {
             try {
                 get().register();
@@ -43,6 +46,11 @@ public final class AyuMediaPreloader implements NotificationCenter.NotificationC
                 FileLog.e("AyuGram: preloader start", e);
             }
         });
+        // Reclaim space once per launch, well after the app is up: it opens the
+        // database and walks a folder, which has no business near the first frame.
+        AndroidUtilities.runOnUIThread(() ->
+                org.telegram.messenger.Utilities.globalQueue.postRunnable(
+                        com.radolyn.ayugram.utils.AyuStorage::sweep), 15_000);
     }
 
     private static AyuMediaPreloader get() {

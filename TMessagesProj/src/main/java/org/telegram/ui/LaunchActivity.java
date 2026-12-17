@@ -415,6 +415,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
 
         instance = this;
+        // AyuGram: ask the panel for its fastest mode before the first frame.
+        com.radolyn.ayugram.utils.AyuDisplay.applyTo(this);
         ApplicationLoader.postInitApplication();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;

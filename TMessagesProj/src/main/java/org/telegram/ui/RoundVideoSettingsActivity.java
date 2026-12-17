@@ -49,7 +49,12 @@ public class RoundVideoSettingsActivity extends BaseFragment {
             750_000,
             1_000_000,
             1_200_000,
-            2_000_000
+            2_000_000,
+            // For 720 and 1080 output: below these a round video looks mushy in motion.
+            3_000_000,
+            4_500_000,
+            6_000_000,
+            8_000_000
     };
 
     private RecyclerListView listView;
@@ -104,12 +109,15 @@ public class RoundVideoSettingsActivity extends BaseFragment {
 
     private void onRowClicked(int position) {
         if (position == ROW_OUTPUT_RESOLUTION) {
+            final RoundVideoSession.OutputResolution[] resolutions = RoundVideoSession.OutputResolution.values();
+            final CharSequence[] resolutionLabels = new CharSequence[resolutions.length];
+            for (int i = 0; i < resolutions.length; i++) {
+                resolutionLabels[i] = resolutions[i].getSize() + "p";
+            }
             showChoice(
                     R.string.RoundVideoOutputResolution,
-                    new CharSequence[]{"480p", "360p"},
-                    index -> SharedSettings.roundVideoOutputResolution.set(index == 0
-                            ? RoundVideoSession.OutputResolution.P480
-                            : RoundVideoSession.OutputResolution.P360)
+                    resolutionLabels,
+                    index -> SharedSettings.roundVideoOutputResolution.set(resolutions[index])
             );
         } else if (position == ROW_CAMERA_RESOLUTION) {
             showChoice(
@@ -133,7 +141,7 @@ public class RoundVideoSettingsActivity extends BaseFragment {
             );
         } else if (position == ROW_BITRATE) {
             CharSequence[] labels = new CharSequence[BITRATES.length];
-            for (int i = 0; i < (BITRATES.length - (BuildConfig.DEBUG_PRIVATE_VERSION ? 0 : 1)); i++) {
+            for (int i = 0; i < BITRATES.length; i++) {
                 labels[i] = formatBitrate(BITRATES[i]);
             }
             showChoice(

@@ -214,7 +214,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     private int touchSlop;
     private boolean useFastDismiss;
     public int openDuration = 400;
-    public Interpolator openInterpolator = CubicBezierInterpolator.EASE_OUT_QUINT;
+    // The motion spec's gesture spring: a sheet is something you throw, so it
+    // settles the way a flicked sheet would, not on a fixed curve.
+    public Interpolator openInterpolator = org.telegram.ui.Components.Motion.GESTURE.interpolator(400);
 
     private TextView titleView;
 
@@ -2093,8 +2095,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 anim,
                 ObjectAnimator.ofInt(backDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0)
         );
-        currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 180);
-        currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        final long dismissDuration = cellType == Builder.CELL_TYPE_CALL ? 330 : 180;
+        currentSheetAnimation.setDuration(dismissDuration);
+        currentSheetAnimation.setInterpolator(org.telegram.ui.Components.Motion.SNAPPY.interpolator(dismissDuration));
         currentSheetAnimation.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {

@@ -34,7 +34,11 @@ public final class RoundVideoSession {
 
     /** Square resolution written by the video encoder. */
     public enum OutputResolution {
-        /** 480 x 480 output. */
+        /** 1080 x 1080 output: sharp, and heavy for whoever receives it. */
+        P1080(1080),
+        /** 720 x 720 output. */
+        P720(720),
+        /** 480 x 480 output, what the official client records. */
         P480(480),
         /** 360 x 360 output. */
         P360(360);

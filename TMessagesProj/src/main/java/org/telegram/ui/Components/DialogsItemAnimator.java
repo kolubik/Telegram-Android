@@ -23,7 +23,9 @@ import java.util.List;
 public class DialogsItemAnimator extends SimpleItemAnimator {
     private static final boolean DEBUG = false;
 
-    private static TimeInterpolator sDefaultInterpolator = new DecelerateInterpolator();
+    // The motion spec's layout-change spring, so the dialog list moves like the
+    // rest of the client instead of on a decelerate curve.
+    private static TimeInterpolator sDefaultInterpolator = Motion.MORPH.interpolator(180);
 
     private ArrayList<ViewHolder> mPendingRemovals = new ArrayList<>();
     private ArrayList<ViewHolder> mPendingAdditions = new ArrayList<>();

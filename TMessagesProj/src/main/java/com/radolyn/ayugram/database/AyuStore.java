@@ -196,6 +196,144 @@ public final class AyuStore extends SQLiteOpenHelper {
                 new String[]{String.valueOf(userId), String.valueOf(dialogId), String.valueOf(messageId), oldPath});
     }
 
+
+    // ----------------------------------------------------- the saved screen
+
+    /** One chat's line in the saved list. */
+    public static final class SavedDialog {
+        public long dialogId;
+        public int count;
+        public int lastDate;
+        public String lastText;
+        public int lastDocumentType;
+    }
+
+    /** Every chat that has something kept, the most recent first. */
+    public synchronized List<SavedDialog> getSavedDialogs(long userId) {
+        final List<SavedDialog> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT dialogId, COUNT(*) AS n, MAX(entityCreateDate) AS last FROM " + DELETED +
+                " WHERE userId = ? GROUP BY dialogId ORDER BY last DESC", args(userId))) {
+            while (c.moveToNext()) {
+                final SavedDialog d = new SavedDialog();
+                d.dialogId = c.getLong(0);
+                d.count = c.getInt(1);
+                d.lastDate = c.getInt(2);
+                out.add(d);
+            }
+        }
+        // The newest kept message of each chat, for the preview line.
+        for (SavedDialog d : out) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT text, documentType FROM " + DELETED +
+                    " WHERE userId = ? AND dialogId = ? ORDER BY entityCreateDate DESC, fakeId DESC LIMIT 1",
+                    args(userId, d.dialogId))) {
+                if (c.moveToFirst()) {
+                    d.lastText = c.getString(0);
+                    d.lastDocumentType = c.getInt(1);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Kept messages of one chat, newest first. {@code query} filters by text when
+     * it is not empty; {@code dialogId} of 0 searches every chat.
+     */
+    public synchronized List<DeletedMessageFull> getSaved(long userId, long dialogId, String query, int limit, int offset) {
+        final List<DeletedMessageFull> out = new ArrayList<>();
+        final StringBuilder sql = new StringBuilder("SELECT * FROM " + DELETED + " WHERE userId = ?");
+        final List<Object> params = new ArrayList<>();
+        params.add(userId);
+        if (dialogId != 0) {
+            sql.append(" AND dialogId = ?");
+            params.add(dialogId);
+        }
+        if (query != null && !query.trim().isEmpty()) {
+            // ESCAPE keeps a typed % or _ from matching everything.
+            sql.append(" AND text LIKE ? ESCAPE '\\'");
+            params.add("%" + escapeLike(query.trim()) + "%");
+        }
+        sql.append(" ORDER BY entityCreateDate DESC, fakeId DESC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+        try (Cursor c = getReadableDatabase().rawQuery(sql.toString(), args(params.toArray()))) {
+            while (c.moveToNext()) {
+                final DeletedMessageFull full = new DeletedMessageFull();
+                full.message = read(c, new DeletedMessage());
+                out.add(full);
+            }
+        }
+        for (DeletedMessageFull full : out) {
+            full.reactions = getReactions(full.message.fakeId);
+        }
+        return out;
+    }
+
+    static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /** Paths of kept files, so the store and the attachments folder can be reconciled. */
+    public synchronized List<String> mediaPaths() {
+        final List<String> out = new ArrayList<>();
+        for (String table : new String[]{DELETED, EDITED}) {
+            try (Cursor c = getReadableDatabase().rawQuery(
+                    "SELECT mediaPath FROM " + table + " WHERE mediaPath IS NOT NULL AND mediaPath != ''", null)) {
+                while (c.moveToNext()) {
+                    out.add(c.getString(0));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Forgets everything kept for one chat. Returns the files that were pointed at. */
+    public synchronized List<String> deleteDialog(long userId, long dialogId) {
+        final List<String> files = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT mediaPath FROM " + DELETED +
+                " WHERE userId = ? AND dialogId = ? AND mediaPath IS NOT NULL AND mediaPath != ''",
+                args(userId, dialogId))) {
+            while (c.moveToNext()) {
+                files.add(c.getString(0));
+            }
+        }
+        final SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("DELETE FROM " + REACTION + " WHERE deletedMessageId IN (SELECT fakeId FROM " + DELETED +
+                " WHERE userId = ? AND dialogId = ?)", new Object[]{userId, dialogId});
+        db.delete(DELETED, "userId = ? AND dialogId = ?", args(userId, dialogId));
+        db.delete(EDITED, "userId = ? AND dialogId = ?", args(userId, dialogId));
+        return files;
+    }
+
+    /** Forgets everything kept, for the "clear" button. */
+    public synchronized void deleteEverything() {
+        final SQLiteDatabase db = getWritableDatabase();
+        db.delete(REACTION, null, null);
+        db.delete(DELETED, null, null);
+        db.delete(EDITED, null, null);
+    }
+
+    /** Drops the rows whose kept file is one of {@code paths}: used when space is reclaimed. */
+    public synchronized void forgetFiles(List<String> paths) {
+        if (paths == null || paths.isEmpty()) {
+            return;
+        }
+        final SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String path : paths) {
+                final ContentValues v = new ContentValues();
+                v.putNull("mediaPath");
+                db.update(DELETED, v, "mediaPath = ?", new String[]{path});
+                db.update(EDITED, v, "mediaPath = ?", new String[]{path});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     // ------------------------------------------------------------- mapping
 
     private static String[] args(Object... values) {

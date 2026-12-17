@@ -25,6 +25,7 @@ import java.util.List;
 public class AyuSettingsActivity extends BaseFragment {
 
     private TextCheckCell ghostCell;
+    private org.telegram.ui.Cells.TextSettingsCell usedCell;
     private final List<TextCheckCell> ghostDetails = new ArrayList<>();
     private final List<String> ghostKeys = new ArrayList<>();
 
@@ -48,16 +49,33 @@ public class AyuSettingsActivity extends BaseFragment {
 
         // Where deleted messages stand: seen from the server, found in Telegram's cache, kept.
         final TextInfoPrivacyCell diag = new TextInfoPrivacyCell(context);
-        int kept = 0;
-        int edits = 0;
-        try {
-            kept = com.radolyn.ayugram.database.AyuStore.get().countDeleted();
-            edits = com.radolyn.ayugram.database.AyuStore.get().countEdited();
-        } catch (Exception ignore) {
-        }
-        diag.setText(LocaleController.formatString(R.string.AyuDiag,
-                AyuConfig.diag("diagDeletesSeen"), AyuConfig.diag("diagDeletesFound"), kept, edits));
         content.addView(diag, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        // Counting rows is a database query: off the main thread, or opening the
+        // screen waits for it.
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            int kept = 0;
+            int edits = 0;
+            try {
+                kept = com.radolyn.ayugram.database.AyuStore.get().countDeleted();
+                edits = com.radolyn.ayugram.database.AyuStore.get().countEdited();
+            } catch (Exception ignore) {
+            }
+            final String text = LocaleController.formatString(R.string.AyuDiag,
+                    AyuConfig.diag("diagDeletesSeen"), AyuConfig.diag("diagDeletesFound"), kept, edits);
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+                if (!isFinishing()) {
+                    diag.setText(text);
+                }
+            });
+        });
+
+        // The saved screen first: it is what the rest of these switches feed.
+        final org.telegram.ui.Cells.TextSettingsCell savedCell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        savedCell.setBackground(Theme.getSelectorDrawable(true));
+        savedCell.setTextAndValue(LocaleController.getString(R.string.AyuSaved),
+                LocaleController.getString(R.string.AyuSavedInfo), false);
+        savedCell.setOnClickListener(v -> presentFragment(new AyuSavedActivity()));
+        content.addView(savedCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         header(context, content, R.string.AyuGhostHeader);
         ghostCell = check(context, content, LocaleController.getString(R.string.AyuGhostMode), AyuConfig.isGhostModeActive(), true);
@@ -94,6 +112,48 @@ public class AyuSettingsActivity extends BaseFragment {
         sizeLimit(context, content);
         info(context, content, R.string.AyuPreloadInfo);
 
+        header(context, content, R.string.AyuSpeedHeader);
+        toggle(context, content, R.string.AyuMaxRefreshRate, "maxRefreshRate", AyuConfig.maxRefreshRate, false);
+        info(context, content, R.string.AyuMaxRefreshRateInfo);
+
+        header(context, content, R.string.AyuRoundHeader);
+        final org.telegram.ui.Cells.TextSettingsCell roundCell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        roundCell.setBackground(Theme.getSelectorDrawable(true));
+        roundCell.setTextAndValue(LocaleController.getString(R.string.AyuRoundQuality),
+                org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get().getSize() + "p", false);
+        roundCell.setOnClickListener(v -> presentFragment(new org.telegram.ui.RoundVideoSettingsActivity()));
+        content.addView(roundCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        info(context, content, R.string.AyuRoundInfo);
+
+        header(context, content, R.string.AyuStorageHeader);
+        usedCell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        usedCell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        usedCell.setTextAndValue(LocaleController.getString(R.string.AyuStorageUsed), "\u2026", true);
+        content.addView(usedCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        updateUsed();
+        storageLimit(context, content);
+        final org.telegram.ui.Cells.TextSettingsCell clearCell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        clearCell.setBackground(Theme.getSelectorDrawable(true));
+        clearCell.setText(LocaleController.getString(R.string.AyuClearSaved), false);
+        clearCell.setTextColor(Theme.getColor(Theme.key_text_RedBold));
+        clearCell.setOnClickListener(v -> {
+            if (getParentActivity() == null) {
+                return;
+            }
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.AyuClearSaved))
+                    .setMessage(LocaleController.getString(R.string.AyuClearSavedInfo))
+                    .setPositiveButton(LocaleController.getString(R.string.Delete), (d, w) ->
+                            org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                                com.radolyn.ayugram.utils.AyuStorage.clearEverything();
+                                org.telegram.messenger.AndroidUtilities.runOnUIThread(this::updateUsed);
+                            }))
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                    .show();
+        });
+        content.addView(clearCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        info(context, content, R.string.AyuStorageInfo);
+
         final ScrollView scroll = new ScrollView(context);
         scroll.addView(content, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0));
         final FrameLayout root = new FrameLayout(context);
@@ -101,6 +161,55 @@ public class AyuSettingsActivity extends BaseFragment {
         root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         fragmentView = root;
         return fragmentView;
+    }
+
+    /** Reads the folder's size off the main thread; it walks the whole directory. */
+    private void updateUsed() {
+        if (usedCell == null) {
+            return;
+        }
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            final String size = com.radolyn.ayugram.utils.AyuStorage.usedReadable();
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+                if (usedCell != null && !isFinishing()) {
+                    usedCell.setTextAndValue(LocaleController.getString(R.string.AyuStorageUsed), size, true);
+                }
+            });
+        });
+    }
+
+    /** How much space the kept files may take. 0 GB means no limit. */
+    private void storageLimit(Context context, LinearLayout parent) {
+        final int[] options = {1, 2, 5, 10, 0};
+        final org.telegram.ui.Cells.TextSettingsCell cell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        cell.setBackground(Theme.getSelectorDrawable(true));
+        cell.setTextAndValue(LocaleController.getString(R.string.AyuStorageLimit), limitText(AyuConfig.savedLimitGb), true);
+        cell.setOnClickListener(v -> {
+            if (getParentActivity() == null) {
+                return;
+            }
+            final CharSequence[] items = new CharSequence[options.length];
+            for (int i = 0; i < options.length; i++) {
+                items[i] = limitText(options[i]);
+            }
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.AyuStorageLimit))
+                    .setItems(items, (dialog, which) -> {
+                        AyuConfig.setSavedLimitGb(options[which]);
+                        cell.setTextAndValue(LocaleController.getString(R.string.AyuStorageLimit), limitText(AyuConfig.savedLimitGb), true);
+                        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                            com.radolyn.ayugram.utils.AyuStorage.sweep();
+                            org.telegram.messenger.AndroidUtilities.runOnUIThread(this::updateUsed);
+                        });
+                    })
+                    .show();
+        });
+        parent.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+    }
+
+    private static String limitText(int gb) {
+        return gb <= 0 ? LocaleController.getString(R.string.AyuStorageUnlimited)
+                : LocaleController.formatString(R.string.AyuStorageLimitValue, gb);
     }
 
     /** The size cap: a plain list, since a slider for five values is more UI than it is worth. */

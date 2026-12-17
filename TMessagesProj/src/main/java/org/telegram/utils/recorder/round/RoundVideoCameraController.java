@@ -2902,6 +2902,15 @@ final class RoundVideoCameraController {
         if (cameraResolution == RoundVideoSession.CameraResolution.LOW) {
             return outputResolution.getSize();
         }
+        // Above 480 the source cannot be oversampled much: the camera's short side
+        // is capped, so ask for the output size itself, or a little more.
+        if (outputResolution == RoundVideoSession.OutputResolution.P1080) {
+            return 1080;
+        }
+        if (outputResolution == RoundVideoSession.OutputResolution.P720) {
+            return cameraResolution == RoundVideoSession.CameraResolution.HIGH
+                    ? MAXIMUM_SOURCE_SHORT_SIDE : 720;
+        }
         if (outputResolution == RoundVideoSession.OutputResolution.P480) {
             return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 960 : 720;
         }

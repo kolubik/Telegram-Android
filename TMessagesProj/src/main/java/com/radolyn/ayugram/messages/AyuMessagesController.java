@@ -126,6 +126,8 @@ public final class AyuMessagesController {
                     store.insertReaction(r);
                 }
             }
+            // Keep the folder inside its limit; throttled, so this is cheap.
+            com.radolyn.ayugram.utils.AyuStorage.sweepLater();
         } catch (Exception e) {
             FileLog.e("AyuGram: onMessageDeleted", e);
         }

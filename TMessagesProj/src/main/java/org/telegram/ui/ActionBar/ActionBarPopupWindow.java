@@ -956,7 +956,10 @@ public class ActionBarPopupWindow extends PopupWindow {
                 ObjectAnimator.ofInt(content, "backAlpha", 0, 255),
                 childtranslations
         );
-        windowAnimatorSet.setDuration(150 + 16 * visibleCount);
+        final long menuDuration = 150 + 16L * visibleCount;
+        windowAnimatorSet.setDuration(menuDuration);
+        // A menu opens with the same spring as every other tap response.
+        windowAnimatorSet.setInterpolator(org.telegram.ui.Components.Motion.SNAPPY.interpolator(menuDuration));
         windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {

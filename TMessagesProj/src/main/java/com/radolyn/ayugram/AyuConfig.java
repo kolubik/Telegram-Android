@@ -34,6 +34,10 @@ public final class AyuConfig {
     public static volatile boolean preloadWifiOnly;
     /** Files bigger than this are left alone. */
     public static volatile int preloadMaxMb;
+    /** How much the kept attachments may take, in GB; 0 means no limit. */
+    public static volatile int savedLimitGb;
+    /** Ask the screen for its fastest mode instead of letting it choose. */
+    public static volatile boolean maxRefreshRate;
 
     // Ghost mode: each is what Telegram normally sends; ghost mode turns all three off.
     public static volatile boolean sendReadPackets;
@@ -68,6 +72,8 @@ public final class AyuConfig {
         preloadPrivateOnly = p.getBoolean("preloadPrivateOnly", true);
         preloadWifiOnly = p.getBoolean("preloadWifiOnly", false);
         preloadMaxMb = p.getInt("preloadMaxMb", 30);
+        savedLimitGb = p.getInt("savedLimitGb", 2);
+        maxRefreshRate = p.getBoolean("maxRefreshRate", true);
         sendReadPackets = p.getBoolean("sendReadPackets", true);
         sendOnlinePackets = p.getBoolean("sendOnlinePackets", true);
         sendUploadProgress = p.getBoolean("sendUploadProgress", true);
@@ -91,6 +97,7 @@ public final class AyuConfig {
             case "preloadVoices": preloadVoices = value; break;
             case "preloadPrivateOnly": preloadPrivateOnly = value; break;
             case "preloadWifiOnly": preloadWifiOnly = value; break;
+            case "maxRefreshRate": maxRefreshRate = value; break;
             case "sendReadPackets": sendReadPackets = value; break;
             case "sendOnlinePackets": sendOnlinePackets = value; break;
             case "sendUploadProgress": sendUploadProgress = value; break;
@@ -115,6 +122,7 @@ public final class AyuConfig {
             case "preloadVoices": return preloadVoices;
             case "preloadPrivateOnly": return preloadPrivateOnly;
             case "preloadWifiOnly": return preloadWifiOnly;
+            case "maxRefreshRate": return maxRefreshRate;
             case "sendReadPackets": return sendReadPackets;
             case "sendOnlinePackets": return sendOnlinePackets;
             case "sendUploadProgress": return sendUploadProgress;
@@ -126,6 +134,12 @@ public final class AyuConfig {
         load();
         preloadMaxMb = Math.max(1, mb);
         prefs().edit().putInt("preloadMaxMb", preloadMaxMb).apply();
+    }
+
+    public static void setSavedLimitGb(int gb) {
+        load();
+        savedLimitGb = Math.max(0, gb);
+        prefs().edit().putInt("savedLimitGb", savedLimitGb).apply();
     }
 
     /** True when one-time media must survive being viewed. Safe to call from any thread. */
