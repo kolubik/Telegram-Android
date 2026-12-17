@@ -396,7 +396,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setOutputResolution(activeOutputResolution)
                 .setVideoBitrate(SharedSettings.roundVideoVideoBitrate.get())
                 .setCameraResolution(SharedSettings.roundVideoCameraResolution.get())
-                .setFrameRate(SharedSettings.roundVideoFrameRate.get())
+                .setFrameRate(org.telegram.utils.recorder.round.RoundVideoFrameRatePolicy.clamp(
+                        SharedSettings.roundVideoFrameRate.get(),
+                        activeOutputResolution
+                ))
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
                 .setAppendOnlyOutput(secretChat)
                 .setListener(sessionListener)

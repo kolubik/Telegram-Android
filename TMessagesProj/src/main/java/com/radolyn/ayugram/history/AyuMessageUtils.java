@@ -63,6 +63,7 @@ public final class AyuMessageUtils {
         target.flags = msg.flags;
         target.editDate = msg.edit_date;
         target.views = msg.views;
+        target.postAuthor = msg.post_author;
 
         if (msg.fwd_from != null) {
             target.fwdFlags = msg.fwd_from.flags;
@@ -168,6 +169,7 @@ public final class AyuMessageUtils {
         msg.flags = source.flags;
         msg.edit_date = source.editDate;
         msg.views = source.views;
+        msg.post_author = source.postAuthor;
         msg.grouped_id = source.groupedId;
         msg.out = source.fromId == source.userId;
         msg.unread = false;
@@ -266,6 +268,58 @@ public final class AyuMessageUtils {
     }
 
     // ------------------------------------------------------------ serialization
+
+    public static final int MEDIA_NONE = 0;
+    public static final int MEDIA_PHOTO = 1;
+    public static final int MEDIA_STICKER = 2;
+    public static final int MEDIA_VIDEO = 3;
+    public static final int MEDIA_ROUND = 4;
+    public static final int MEDIA_VOICE = 5;
+    public static final int MEDIA_AUDIO = 6;
+    public static final int MEDIA_GIF = 7;
+    public static final int MEDIA_FILE = 8;
+
+    /** What kind of media a kept row holds, read from its saved document attributes. */
+    public static int mediaKind(AyuMessageBase m) {
+        if (m == null) {
+            return MEDIA_NONE;
+        }
+        if (m.documentType == AyuConstants.DOCUMENT_TYPE_PHOTO) {
+            return MEDIA_PHOTO;
+        }
+        if (m.documentType == AyuConstants.DOCUMENT_TYPE_STICKER) {
+            return MEDIA_STICKER;
+        }
+        if (m.documentType != AyuConstants.DOCUMENT_TYPE_FILE) {
+            return MEDIA_NONE;
+        }
+        boolean video = false;
+        boolean animated = false;
+        for (TLRPC.DocumentAttribute attribute : deserializeVector(m.documentAttributesSerialized,
+                (data, constructor) -> TLRPC.DocumentAttribute.TLdeserialize(data, constructor, false))) {
+            if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                if (attribute.round_message) {
+                    return MEDIA_ROUND;
+                }
+                video = true;
+            } else if (attribute instanceof TLRPC.TL_documentAttributeAudio) {
+                return attribute.voice ? MEDIA_VOICE : MEDIA_AUDIO;
+            } else if (attribute instanceof TLRPC.TL_documentAttributeAnimated) {
+                animated = true;
+            }
+        }
+        if (animated) {
+            return MEDIA_GIF;
+        }
+        final String mime = m.mimeType;
+        if (video || mime != null && mime.startsWith("video")) {
+            return MEDIA_VIDEO;
+        }
+        if (mime != null && mime.startsWith("audio")) {
+            return MEDIA_AUDIO;
+        }
+        return MEDIA_FILE;
+    }
 
     interface Reader<T> {
         T read(AbstractSerializedData data, int constructor);

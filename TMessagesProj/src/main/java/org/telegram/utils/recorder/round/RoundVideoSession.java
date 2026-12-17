@@ -78,7 +78,13 @@ public final class RoundVideoSession {
         /** Records at 30 frames per second. */
         FPS_30(30),
         /** Requests 60 fps through regular AE ranges and falls back when either camera lacks it. */
-        FPS_60(60);
+        FPS_60(60),
+        /**
+         * Requests 120 fps through a constrained high-speed session, for 720 and 480 output
+         * only (see {@link RoundVideoFrameRatePolicy}); steps down to 60, then 30, when either
+         * camera lacks it.
+         */
+        FPS_120(120);
 
         private final int value;
 

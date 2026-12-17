@@ -22,7 +22,7 @@ import java.util.List;
 public final class AyuStore extends SQLiteOpenHelper {
 
     private static final String NAME = "ayu_messages.db";
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     private static final String DELETED = "deleted_message";
     private static final String EDITED = "edited_message";
@@ -35,7 +35,8 @@ public final class AyuStore extends SQLiteOpenHelper {
             "fwdFlags INTEGER, fwdFromId INTEGER, fwdName TEXT, fwdDate INTEGER, fwdPostAuthor TEXT, " +
             "replyFlags INTEGER, replyMessageId INTEGER, replyPeerId INTEGER, replyTopId INTEGER, replyForumTopic INTEGER, " +
             "entityCreateDate INTEGER, text TEXT, textEntities BLOB, mediaPath TEXT, hqThumbPath TEXT, " +
-            "documentType INTEGER, documentSerialized BLOB, thumbsSerialized BLOB, documentAttributesSerialized BLOB, mimeType TEXT";
+            "documentType INTEGER, documentSerialized BLOB, thumbsSerialized BLOB, documentAttributesSerialized BLOB, mimeType TEXT, " +
+            "postAuthor TEXT";
 
     private static volatile AyuStore instance;
 
@@ -67,7 +68,12 @@ public final class AyuStore extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1 is the first; later versions add migrations here, never drop data.
+        // Each step only adds; nothing kept is ever dropped by an upgrade.
+        if (oldVersion < 2) {
+            // 2: the signature of a signed channel post, to show who wrote it.
+            db.execSQL("ALTER TABLE " + DELETED + " ADD COLUMN postAuthor TEXT");
+            db.execSQL("ALTER TABLE " + EDITED + " ADD COLUMN postAuthor TEXT");
+        }
     }
 
     // ------------------------------------------------------------- deleted
@@ -362,6 +368,7 @@ public final class AyuStore extends SQLiteOpenHelper {
         v.put("fwdName", m.fwdName);
         v.put("fwdDate", m.fwdDate);
         v.put("fwdPostAuthor", m.fwdPostAuthor);
+        v.put("postAuthor", m.postAuthor);
         v.put("replyFlags", m.replyFlags);
         v.put("replyMessageId", m.replyMessageId);
         v.put("replyPeerId", m.replyPeerId);
@@ -398,6 +405,8 @@ public final class AyuStore extends SQLiteOpenHelper {
         m.fwdName = c.getString(c.getColumnIndexOrThrow("fwdName"));
         m.fwdDate = c.getInt(c.getColumnIndexOrThrow("fwdDate"));
         m.fwdPostAuthor = c.getString(c.getColumnIndexOrThrow("fwdPostAuthor"));
+        final int postAuthorColumn = c.getColumnIndex("postAuthor");
+        m.postAuthor = postAuthorColumn >= 0 ? c.getString(postAuthorColumn) : null;
         m.replyFlags = c.getInt(c.getColumnIndexOrThrow("replyFlags"));
         m.replyMessageId = c.getInt(c.getColumnIndexOrThrow("replyMessageId"));
         m.replyPeerId = c.getLong(c.getColumnIndexOrThrow("replyPeerId"));

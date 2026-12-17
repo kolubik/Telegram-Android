@@ -9,9 +9,11 @@ import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.TotalCaptureResult;
@@ -34,6 +36,8 @@ import androidx.core.content.ContextCompat;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -103,7 +107,6 @@ final class RoundVideoCameraController {
         final RoundVideoSession.CameraResolution cameraResolution;
         final RoundVideoSession.FrameRate frameRate;
         final Range<Integer> fpsRange;
-        final OutputPair regularFallbackPair;
         final float maximumZoomRatio;
 
         CameraSelection(
@@ -115,7 +118,6 @@ final class RoundVideoCameraController {
                 RoundVideoSession.CameraResolution cameraResolution,
                 RoundVideoSession.FrameRate frameRate,
                 Range<Integer> fpsRange,
-                OutputPair regularFallbackPair,
                 float maximumZoomRatio
         ) {
             this.id = id;
@@ -126,7 +128,6 @@ final class RoundVideoCameraController {
             this.cameraResolution = cameraResolution;
             this.frameRate = frameRate;
             this.fpsRange = fpsRange;
-            this.regularFallbackPair = regularFallbackPair;
             this.maximumZoomRatio = maximumZoomRatio;
         }
     }
@@ -181,7 +182,6 @@ final class RoundVideoCameraController {
     private RoundVideoSession.CameraResolution activeCameraResolution;
     private RoundVideoSession.FrameRate activeFrameRate;
     private Range<Integer> activeFpsRange;
-    private OutputPair regularFallbackPair;
     private long timelineOffsetUs;
     private volatile float zoomProgress;
     private float maximumZoomRatio = 1f;
@@ -199,12 +199,17 @@ final class RoundVideoCameraController {
     private volatile boolean previewTransformEnabled;
     private boolean frontConfigurationLogged;
     private boolean backConfigurationLogged;
-    private boolean frameRateFallbackAttempted;
     /** The GL processor reported the segment's first active camera frame; set on the GL thread. */
     private volatile boolean firstFrameReceived;
     private boolean firstFrameRecoveryAttempted;
     private boolean frameRatePolicyResolved;
-    private boolean force30Fps;
+    /**
+     * Highest rate still worth asking for: starts at the requested rate and steps down each
+     * time the camera or encoder refuses one, for the rest of the session.
+     */
+    private RoundVideoSession.FrameRate frameRateCeiling;
+    /** Rate both cameras can deliver under the ceiling, resolved once per ceiling. */
+    private int sessionTargetFps = 30;
     private int encoderFrameRate;
     private CameraSelection frontSelection;
     private CameraSelection backSelection;
@@ -331,6 +336,7 @@ final class RoundVideoCameraController {
         this.videoBitrate = videoBitrate;
         this.requestedCameraResolution = cameraResolution;
         this.requestedFrameRate = frameRate;
+        this.frameRateCeiling = frameRate;
         this.compositionEnabled = compositionEnabled;
         this.diagnostics = diagnostics;
         this.callback = callback;
@@ -352,7 +358,6 @@ final class RoundVideoCameraController {
         requestedFacing = facing;
         active = true;
         stopping = false;
-        frameRateFallbackAttempted = false;
         firstFrameReceived = false;
         firstFrameRecoveryAttempted = false;
         commonStartRecorder = null;
@@ -1443,16 +1448,28 @@ final class RoundVideoCameraController {
         if (device == null || previewSurface == null || recordingSurface == null) return;
         try {
             captureSessionRequestedNs = SystemClock.elapsedRealtimeNanos();
+            boolean highSpeed = RoundVideoFrameRatePolicy.isHighSpeed(activeFrameRate);
             diagnostics.log("capture session requested: recording=" + recordingSize
-                    + ", fpsRange=" + activeFpsRange);
-            device.createCaptureSession(
-                    Arrays.asList(recordingSurface),
-                    sessionCallback,
-                    cameraHandler
-            );
-        } catch (CameraAccessException | IllegalArgumentException e) {
-            if (activeFrameRate == RoundVideoSession.FrameRate.FPS_60) {
-                fallbackTo30Fps("60 fps session creation rejected", e);
+                    + ", fpsRange=" + activeFpsRange
+                    + ", highSpeed=" + highSpeed);
+            if (highSpeed) {
+                // The GL input is the only output, which a constrained high-speed session
+                // accepts as long as its size is one the camera lists for high speed.
+                device.createConstrainedHighSpeedCaptureSession(
+                        Arrays.asList(recordingSurface),
+                        sessionCallback,
+                        cameraHandler
+                );
+            } else {
+                device.createCaptureSession(
+                        Arrays.asList(recordingSurface),
+                        sessionCallback,
+                        cameraHandler
+                );
+            }
+        } catch (CameraAccessException | IllegalArgumentException | UnsupportedOperationException e) {
+            if (canLowerFrameRate()) {
+                fallbackFrameRate("session creation rejected", e);
             } else {
                 reportError(e);
             }
@@ -1519,8 +1536,8 @@ final class RoundVideoCameraController {
                     } catch (Exception e) {
                         if (dualActiveMode) {
                             fallbackFromDualMode("active request submission failed", e, false);
-                        } else if (activeFrameRate == RoundVideoSession.FrameRate.FPS_60) {
-                            fallbackTo30Fps("60 fps request submission rejected", e);
+                        } else if (canLowerFrameRate()) {
+                            fallbackFrameRate("request submission rejected", e);
                         } else {
                             reportError(e);
                         }
@@ -1551,8 +1568,8 @@ final class RoundVideoCameraController {
                         );
                         return;
                     }
-                    if (activeFrameRate == RoundVideoSession.FrameRate.FPS_60) {
-                        fallbackTo30Fps("60 fps session configuration failed", null);
+                    if (canLowerFrameRate()) {
+                        fallbackFrameRate("session configuration failed", null);
                     } else {
                         reportError(new IllegalStateException(
                                 "Camera capture session configuration failed"
@@ -1650,8 +1667,8 @@ final class RoundVideoCameraController {
         } catch (CameraAccessException | IllegalArgumentException e) {
             if (dualActiveMode) {
                 fallbackFromDualMode("active repeating request failed", e, false);
-            } else if (activeFrameRate == RoundVideoSession.FrameRate.FPS_60) {
-                fallbackTo30Fps("60 fps updated request rejected", e);
+            } else if (canLowerFrameRate()) {
+                fallbackFrameRate("updated request rejected", e);
             } else {
                 reportError(e);
             }
@@ -1744,7 +1761,16 @@ final class RoundVideoCameraController {
         CaptureRequest.Builder builder = repeatingBuilder;
         if (session == null || builder == null) return;
         CaptureRequest request = builder.build();
-        session.setRepeatingRequest(request, captureCallback, cameraHandler);
+        if (session instanceof CameraConstrainedHighSpeedCaptureSession) {
+            // A high-speed session takes its repeating request as a burst the session builds
+            // from one template request, several frames per batch.
+            CameraConstrainedHighSpeedCaptureSession highSpeed =
+                    (CameraConstrainedHighSpeedCaptureSession) session;
+            List<CaptureRequest> burst = highSpeed.createHighSpeedRequestList(request);
+            highSpeed.setRepeatingBurst(burst, captureCallback, cameraHandler);
+        } else {
+            session.setRepeatingRequest(request, captureCallback, cameraHandler);
+        }
     }
 
     private final CameraCaptureSession.CaptureCallback captureCallback =
@@ -2017,7 +2043,8 @@ final class RoundVideoCameraController {
                         candidate,
                         candidateMap,
                         candidateSizes,
-                        regularPair
+                        regularPair,
+                        sessionTargetFps
                 );
                 CameraCandidate cameraCandidate = new CameraCandidate(
                         id,
@@ -2040,8 +2067,7 @@ final class RoundVideoCameraController {
                         )) {
                     fallbackCandidate = cameraCandidate;
                 }
-                if (requestedFrameRate == RoundVideoSession.FrameRate.FPS_30
-                        || frameRatePlan.frameRate == requestedFrameRate) {
+                if (frameRatePlan.frameRate.getValue() == sessionTargetFps) {
                     if (selectedCandidate == null
                             || isPreferredCameraCandidate(
                                     cameraCandidate,
@@ -2063,7 +2089,6 @@ final class RoundVideoCameraController {
         String selectedId = selectedCandidate.id;
         CameraCharacteristics selectedCharacteristics = selectedCandidate.characteristics;
         Size[] sizes = selectedCandidate.sizes;
-        OutputPair regularPair = selectedCandidate.regularPair;
         FrameRatePlan frameRatePlan = selectedCandidate.frameRatePlan;
         OutputPair pair = frameRatePlan.outputPair;
         cameraId = selectedId;
@@ -2071,8 +2096,6 @@ final class RoundVideoCameraController {
         characteristics = selectedCharacteristics;
         activeFrameRate = frameRatePlan.frameRate;
         activeFpsRange = frameRatePlan.fpsRange;
-        frameRateFallbackAttempted = false;
-        regularFallbackPair = regularPair;
         resetCaptureFpsMeasurement();
         recordingSize = pair.recording;
         sourceCropSize = pair.cropSize;
@@ -2127,7 +2150,6 @@ final class RoundVideoCameraController {
                 activeCameraResolution,
                 activeFrameRate,
                 activeFpsRange,
-                regularFallbackPair,
                 maximumZoomRatio
         );
     }
@@ -2141,9 +2163,7 @@ final class RoundVideoCameraController {
         activeCameraResolution = selection.cameraResolution;
         activeFrameRate = selection.frameRate;
         activeFpsRange = selection.fpsRange;
-        regularFallbackPair = selection.regularFallbackPair;
         maximumZoomRatio = selection.maximumZoomRatio;
-        frameRateFallbackAttempted = false;
         resetCaptureFpsMeasurement();
     }
 
@@ -2213,14 +2233,15 @@ final class RoundVideoCameraController {
     /**
      * Concurrent streaming is only guaranteed at regular frame rates: the Pixel 11 HAL fails
      * both devices with CAMERA_DEVICE or hangs the camera service when the pair streams at
-     * 60 fps (bug 68725).
+     * 60 fps (bug 68725). A constrained high-speed session cannot run beside another camera at
+     * all, so 120 fps switches cameras one after the other.
      */
     private static boolean isDualConfigurationCompatible(
             @NonNull CameraSelection first,
             @NonNull CameraSelection second
     ) {
         return first.frameRate == second.frameRate
-                && first.frameRate != RoundVideoSession.FrameRate.FPS_60;
+                && first.frameRate == RoundVideoSession.FrameRate.FPS_30;
     }
 
     private boolean isConcurrentPair(@NonNull String first, @NonNull String second)
@@ -2233,23 +2254,41 @@ final class RoundVideoCameraController {
         return false;
     }
 
+    /**
+     * Settles the rate both cameras record at, so a switch mid-recording never changes the
+     * encoder: the requested rate, capped by the output size and by the step-downs so far, then
+     * by the slower of the two cameras.
+     */
     private void resolveSessionFrameRatePolicy() throws CameraAccessException {
         if (frameRatePolicyResolved) return;
         frameRatePolicyResolved = true;
-        if (requestedFrameRate != RoundVideoSession.FrameRate.FPS_60) return;
-        boolean front = supports60FpsForFacing(RoundVideoSession.CameraFacing.FRONT);
-        boolean back = supports60FpsForFacing(RoundVideoSession.CameraFacing.BACK);
-        force30Fps = !front || !back;
-        diagnostics.log("60 fps session capability: front=" + front
+        int target = RoundVideoFrameRatePolicy.clamp(frameRateCeiling, outputResolution).getValue();
+        sessionTargetFps = target;
+        if (target <= 30) {
+            diagnostics.log("frame rate session target: 30, requested="
+                    + requestedFrameRate.getValue() + ", ceiling=" + frameRateCeiling.getValue());
+            return;
+        }
+        int front = maximumFrameRateForFacing(RoundVideoSession.CameraFacing.FRONT, target);
+        int back = maximumFrameRateForFacing(RoundVideoSession.CameraFacing.BACK, target);
+        sessionTargetFps = Math.min(front, back);
+        diagnostics.log("frame rate session capability: front=" + front
                 + ", back=" + back
-                + ", selected=" + (force30Fps ? 30 : 60));
+                + ", requested=" + requestedFrameRate.getValue()
+                + ", ceiling=" + frameRateCeiling.getValue()
+                + ", output=" + outputResolution.getSize()
+                + ", selected=" + sessionTargetFps);
     }
 
-    private boolean supports60FpsForFacing(@NonNull RoundVideoSession.CameraFacing facing)
-            throws CameraAccessException {
+    /** Fastest rate up to {@code targetFps} any camera of the facing can record; 30 if none. */
+    private int maximumFrameRateForFacing(
+            @NonNull RoundVideoSession.CameraFacing facing,
+            int targetFps
+    ) throws CameraAccessException {
         int requiredFacing = facing == RoundVideoSession.CameraFacing.FRONT
                 ? CameraCharacteristics.LENS_FACING_FRONT
                 : CameraCharacteristics.LENS_FACING_BACK;
+        int best = 30;
         for (String id : cameraManager.getCameraIdList()) {
             CameraCharacteristics candidate = cameraManager.getCameraCharacteristics(id);
             Integer candidateFacing = candidate.get(CameraCharacteristics.LENS_FACING);
@@ -2267,14 +2306,14 @@ final class RoundVideoCameraController {
                         outputResolution,
                         requestedCameraResolution
                 );
-                if (resolveFrameRate(id, candidate, map, sizes, regularPair).frameRate
-                        == RoundVideoSession.FrameRate.FPS_60) {
-                    return true;
-                }
+                int fps = resolveFrameRate(id, candidate, map, sizes, regularPair, targetFps)
+                        .frameRate.getValue();
+                best = Math.max(best, fps);
+                if (best >= targetFps) return best;
             } catch (RuntimeException ignore) {
             }
         }
-        return false;
+        return best;
     }
 
     private float readMaximumZoomRatio(@NonNull CameraCharacteristics cameraCharacteristics) {
@@ -2343,68 +2382,166 @@ final class RoundVideoCameraController {
     }
 
     @NonNull
+    /**
+     * Picks the rate, AE range and stream for one camera, stepping down from {@code targetFps}:
+     * 120 through a constrained high-speed session, 60 through a regular AE range, else 30.
+     */
     private FrameRatePlan resolveFrameRate(
             @NonNull String id,
             @NonNull CameraCharacteristics cameraCharacteristics,
             @NonNull StreamConfigurationMap map,
             @NonNull Size[] sizes,
-            @NonNull OutputPair regularPair
+            @NonNull OutputPair regularPair,
+            int targetFps
     ) {
         Range<Integer>[] ranges = cameraCharacteristics.get(
                 CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES
         );
-        if (requestedFrameRate == RoundVideoSession.FrameRate.FPS_30 || force30Fps) {
-            Range<Integer> range = findBestFpsRange(ranges, 30);
-            diagnostics.log("fps selection: id=" + id
-                    + ", requested=" + requestedFrameRate.getValue()
-                    + ", mode=REGULAR, range=" + range
-                    + (force30Fps ? ", reason=session-wide fallback" : ""));
-            return new FrameRatePlan(
-                    RoundVideoSession.FrameRate.FPS_30,
-                    range,
-                    regularPair
-            );
+        if (targetFps >= 120) {
+            FrameRatePlan highSpeed = resolveHighSpeedFrameRate(id, cameraCharacteristics, map, 120);
+            if (highSpeed != null) return highSpeed;
+            targetFps = 60;
         }
-        final int targetFps = requestedFrameRate.getValue();
-        Range<Integer> normalRange = findBestFpsRange(ranges, targetFps);
-        if (normalRange != null) {
-            Size[] fastSizes = filterSizesForFrameRate(map, sizes, targetFps);
-            try {
-                OutputPair pair = chooseOutputPair(
-                        fastSizes,
-                        sensorAspectRatio(cameraCharacteristics),
-                        outputResolution,
-                        requestedCameraResolution
-                );
+        if (targetFps >= 60) {
+            Range<Integer> normalRange = findBestFpsRange(ranges, 60);
+            if (normalRange != null) {
+                Size[] fastSizes = filterSizesForFrameRate(map, sizes, 60);
+                try {
+                    OutputPair pair = chooseOutputPair(
+                            fastSizes,
+                            sensorAspectRatio(cameraCharacteristics),
+                            outputResolution,
+                            requestedCameraResolution
+                    );
+                    diagnostics.log("fps selection: id=" + id
+                            + ", requested=" + requestedFrameRate.getValue()
+                            + ", mode=REGULAR, fps=60, range=" + normalRange
+                            + ", compatibleSizes=" + Arrays.toString(fastSizes));
+                    return new FrameRatePlan(
+                            RoundVideoSession.FrameRate.FPS_60,
+                            normalRange,
+                            pair
+                    );
+                } catch (RuntimeException e) {
+                    diagnostics.log("fps selection: id=" + id
+                            + ", regular 60 fps rejected: no compatible output pair"
+                            + ", compatibleSizes=" + Arrays.toString(fastSizes));
+                }
+            } else {
                 diagnostics.log("fps selection: id=" + id
-                        + ", requested=" + targetFps
-                        + ", mode=REGULAR, range=" + normalRange
-                        + ", compatibleSizes=" + Arrays.toString(fastSizes));
-                return new FrameRatePlan(
-                        RoundVideoSession.FrameRate.FPS_60,
-                        normalRange,
-                        pair
-                );
-            } catch (RuntimeException e) {
-                diagnostics.log("fps selection: id=" + id
-                        + ", regular " + targetFps + " fps rejected: no compatible output pair"
-                        + ", compatibleSizes=" + Arrays.toString(fastSizes));
+                        + ", regular 60 fps rejected: advertisedRanges="
+                        + Arrays.toString(ranges));
             }
-        } else {
-            diagnostics.log("fps selection: id=" + id
-                    + ", regular " + targetFps + " fps rejected: advertisedRanges="
-                    + Arrays.toString(ranges));
         }
 
         Range<Integer> fallbackRange = findBestFpsRange(ranges, 30);
         diagnostics.log("fps selection: id=" + id
-                + ", requested=" + targetFps
-                + ", fallback=30, range=" + fallbackRange);
+                + ", requested=" + requestedFrameRate.getValue()
+                + ", mode=REGULAR, fps=30, range=" + fallbackRange
+                + (sessionTargetFps <= 30 && requestedFrameRate.getValue() > 30
+                ? ", reason=session-wide fallback" : ""));
         return new FrameRatePlan(
                 RoundVideoSession.FrameRate.FPS_30,
                 fallbackRange,
                 regularPair
         );
+    }
+
+    /**
+     * A plan on the camera's high-speed video sizes, or null when the camera has no
+     * constrained high-speed mode at {@code targetFps} for a size the round can be cut from.
+     */
+    @Nullable
+    private FrameRatePlan resolveHighSpeedFrameRate(
+            @NonNull String id,
+            @NonNull CameraCharacteristics cameraCharacteristics,
+            @NonNull StreamConfigurationMap map,
+            int targetFps
+    ) {
+        int[] capabilities = cameraCharacteristics.get(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+        );
+        if (!contains(
+                capabilities,
+                CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_CONSTRAINED_HIGH_SPEED_VIDEO
+        )) {
+            diagnostics.log("fps selection: id=" + id
+                    + ", high-speed " + targetFps + " fps rejected: no high-speed capability");
+            return null;
+        }
+        Size[] highSpeedSizes;
+        try {
+            highSpeedSizes = map.getHighSpeedVideoSizes();
+        } catch (RuntimeException e) {
+            highSpeedSizes = null;
+        }
+        if (highSpeedSizes == null || highSpeedSizes.length == 0) {
+            diagnostics.log("fps selection: id=" + id
+                    + ", high-speed " + targetFps + " fps rejected: no high-speed sizes");
+            return null;
+        }
+        ArrayList<Size> usable = new ArrayList<>(highSpeedSizes.length);
+        HashMap<Size, Range<Integer>> rangeBySize = new HashMap<>();
+        for (Size size : highSpeedSizes) {
+            Range<Integer>[] sizeRanges;
+            try {
+                sizeRanges = map.getHighSpeedVideoFpsRangesFor(size);
+            } catch (RuntimeException e) {
+                continue;
+            }
+            Range<Integer> range = findHighSpeedRange(sizeRanges, targetFps);
+            if (range == null) continue;
+            usable.add(size);
+            rangeBySize.put(size, range);
+        }
+        if (usable.isEmpty()) {
+            diagnostics.log("fps selection: id=" + id
+                    + ", high-speed " + targetFps + " fps rejected: sizes="
+                    + Arrays.toString(highSpeedSizes) + " have no " + targetFps + " fps range");
+            return null;
+        }
+        try {
+            OutputPair pair = chooseOutputPair(
+                    usable.toArray(new Size[0]),
+                    sensorAspectRatio(cameraCharacteristics),
+                    outputResolution,
+                    requestedCameraResolution
+            );
+            if (shortSide(pair.recording) < outputSize) {
+                diagnostics.log("fps selection: id=" + id
+                        + ", high-speed " + targetFps + " fps rejected: largest stream "
+                        + pair.recording + " is smaller than the " + outputSize + " output");
+                return null;
+            }
+            Range<Integer> range = rangeBySize.get(pair.recording);
+            diagnostics.log("fps selection: id=" + id
+                    + ", requested=" + requestedFrameRate.getValue()
+                    + ", mode=HIGH_SPEED, fps=" + targetFps
+                    + ", range=" + range
+                    + ", recording=" + pair.recording
+                    + ", highSpeedSizes=" + usable);
+            return new FrameRatePlan(RoundVideoSession.FrameRate.FPS_120, range, pair);
+        } catch (RuntimeException e) {
+            diagnostics.log("fps selection: id=" + id
+                    + ", high-speed " + targetFps + " fps rejected: " + e);
+            return null;
+        }
+    }
+
+    /** A fixed [target, target] high-speed range, else any listed range reaching the target. */
+    @Nullable
+    private static Range<Integer> findHighSpeedRange(
+            @Nullable Range<Integer>[] ranges,
+            int targetFps
+    ) {
+        if (ranges == null) return null;
+        Range<Integer> variable = null;
+        for (Range<Integer> range : ranges) {
+            if (range.getUpper() != targetFps) continue;
+            if (range.getLower() == targetFps) return range;
+            if (variable == null || range.getLower() > variable.getLower()) variable = range;
+        }
+        return variable;
     }
 
     private static boolean supportsFrameDuration(
@@ -2431,42 +2568,51 @@ final class RoundVideoCameraController {
         }
     }
 
-    private void fallbackTo30Fps(
+    /** Whether a refused session can still be retried at a lower rate. */
+    private boolean canLowerFrameRate() {
+        return activeFrameRate != null
+                && RoundVideoFrameRatePolicy.lower(activeFrameRate) != null
+                && (recorder == null || !recorder.isStarted());
+    }
+
+    /**
+     * The camera refused the active rate: lowers the session's ceiling one step below it, drops
+     * the pipeline built for it and opens the cameras again, so both are selected afresh at
+     * the lower rate. The ceiling only goes down, so this ends at 30 fps.
+     */
+    private void fallbackFrameRate(
             @NonNull String reason,
             @Nullable Exception error
     ) {
+        RoundVideoSession.FrameRate failed = activeFrameRate;
         if (recorder != null && recorder.isStarted()) {
             reportError(new IllegalStateException(
-                    "Unable to apply 30 fps fallback after recording started: " + reason,
+                    "Unable to lower the frame rate after recording started: " + reason,
                     error
             ));
             return;
         }
-        if (frameRateFallbackAttempted) {
+        RoundVideoSession.FrameRate lower = failed == null
+                ? null
+                : RoundVideoFrameRatePolicy.lower(failed);
+        if (lower == null) {
             reportError(error != null
                     ? error
-                    : new IllegalStateException("30 fps fallback session failed"));
+                    : new IllegalStateException("Camera refused the lowest frame rate: " + reason));
             return;
         }
-        frameRateFallbackAttempted = true;
-        force30Fps = true;
-        closeCaptureSession();
-        OutputPair pair = regularFallbackPair;
-        if (pair == null) {
-            reportError(new IllegalStateException("Regular camera fallback is unavailable", error));
-            return;
-        }
-        activeFrameRate = RoundVideoSession.FrameRate.FPS_30;
-        Range<Integer>[] ranges = characteristics == null
-                ? null
-                : characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-        activeFpsRange = findBestFpsRange(ranges, 30);
-        recordingSize = pair.recording;
-        sourceCropSize = pair.cropSize;
-        activeCameraResolution = pair.cameraResolution;
+        if (lower.getValue() < frameRateCeiling.getValue()) frameRateCeiling = lower;
+        diagnostics.log("frame rate fallback: from=" + failed.getValue()
+                + ", to=" + frameRateCeiling.getValue()
+                + ", reason=" + reason
+                + (error == null ? "" : ", error=" + error));
+        Handler handler = cameraHandler;
+        if (handler != null) handler.removeCallbacks(firstFrameTimeoutRunnable);
+        cancelCommonStartWait();
+        frameRatePolicyResolved = false;
         frontSelection = null;
         backSelection = null;
-        disableDualActive("frame-rate fallback changed stream configuration", error);
+        // The encoder and GL input were built for the refused rate and stream size.
         if (glProcessor != null) {
             glProcessor.stop();
             glProcessor = null;
@@ -2476,20 +2622,10 @@ final class RoundVideoCameraController {
             recorder = null;
         }
         recordingSurface = null;
-        try {
-            createRecordingPipeline();
-        } catch (Exception pipelineError) {
-            reportError(pipelineError);
-            return;
-        }
+        secondaryRecordingSurface = null;
+        firstFrameReceived = false;
         resetCaptureFpsMeasurement();
-        diagnostics.log("60 fps fallback: reason=" + reason
-                + (error == null ? "" : ", error=" + error)
-                + ", recording=" + recordingSize
-                + ", crop=" + sourceCropSize
-                + ", fpsRange=" + activeFpsRange);
-        Handler handler = cameraHandler;
-        if (active && handler != null) handler.post(this::createCaptureSession);
+        closeAllAndReopen("frame rate fallback to " + frameRateCeiling.getValue() + " fps", error);
     }
 
     /**

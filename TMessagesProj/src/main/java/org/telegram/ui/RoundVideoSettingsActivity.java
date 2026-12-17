@@ -10,51 +10,109 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.utils.settings.SharedSettings;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.utils.recorder.round.RoundVideoFrameRatePolicy;
 import org.telegram.utils.recorder.round.RoundVideoSession;
 
-/** Configures round-video recording. */
+import java.util.ArrayList;
+
+/** Camera settings for round videos: presets, quality, smoothness and styling. */
 public class RoundVideoSettingsActivity extends BaseFragment {
     private static final int TYPE_HEADER = 0;
     private static final int TYPE_CHECK = 1;
     private static final int TYPE_VALUE = 2;
     private static final int TYPE_INFO = 3;
 
-    private static final int ROW_GENERAL_HEADER = 0;
-    private static final int ROW_OUTPUT_RESOLUTION = 1;
-    private static final int ROW_CAMERA_RESOLUTION = 2;
-    private static final int ROW_FRAME_RATE = 3;
-    private static final int ROW_BITRATE = 4;
-    private static final int ROW_GENERAL_INFO = 5;
-    private static final int ROW_COMPOSITION_HEADER = 6;
-    private static final int ROW_COMPOSITION = 7;
-    private static final int ROW_COMPOSITION_INFO = 8;
-    private static final int ROW_COUNT = BuildConfig.DEBUG_PRIVATE_VERSION ? 9 : 6;
+    private static final int ROW_PRESETS_HEADER = 0;
+    private static final int ROW_PRESET = 1;
+    private static final int ROW_PRESET_INFO = 2;
+    private static final int ROW_QUALITY_HEADER = 3;
+    private static final int ROW_OUTPUT_RESOLUTION = 4;
+    private static final int ROW_CAMERA_RESOLUTION = 5;
+    private static final int ROW_BITRATE = 6;
+    private static final int ROW_QUALITY_INFO = 7;
+    private static final int ROW_FRAME_RATE_HEADER = 8;
+    private static final int ROW_FRAME_RATE = 9;
+    private static final int ROW_FRAME_RATE_INFO = 10;
+    private static final int ROW_COMPOSITION_HEADER = 11;
+    private static final int ROW_COMPOSITION = 12;
+    private static final int ROW_COMPOSITION_INFO = 13;
+    private static final int ROW_COUNT = 14;
 
     private static final int[] BITRATES = {
             750_000,
             1_000_000,
             1_200_000,
             2_000_000,
-            // For 720 and 1080 output: below these a round video looks mushy in motion.
+            // For 720 and 1080 output and for 120 fps: below these a round video looks mushy.
             3_000_000,
             4_500_000,
             6_000_000,
             8_000_000
+    };
+
+    /** Audio track of a round video, for the size estimate. */
+    private static final int AUDIO_BITRATE = 64_000;
+
+    /** A named combination of the settings, applied with one tap. */
+    private static final class Preset {
+        final int titleResId;
+        final RoundVideoSession.OutputResolution output;
+        final RoundVideoSession.FrameRate frameRate;
+        final int bitrate;
+
+        Preset(
+                int titleResId,
+                RoundVideoSession.OutputResolution output,
+                RoundVideoSession.FrameRate frameRate,
+                int bitrate
+        ) {
+            this.titleResId = titleResId;
+            this.output = output;
+            this.frameRate = frameRate;
+            this.bitrate = bitrate;
+        }
+
+        boolean isCurrent() {
+            return SharedSettings.roundVideoOutputResolution.get() == output
+                    && SharedSettings.roundVideoFrameRate.get() == frameRate
+                    && SharedSettings.roundVideoVideoBitrate.get() == bitrate;
+        }
+    }
+
+    private static final Preset[] PRESETS = {
+            new Preset(R.string.RoundVideoPresetOfficial,
+                    RoundVideoSession.OutputResolution.P480,
+                    RoundVideoSession.FrameRate.FPS_30,
+                    1_200_000),
+            new Preset(R.string.RoundVideoPresetSmooth,
+                    RoundVideoSession.OutputResolution.P480,
+                    RoundVideoSession.FrameRate.FPS_120,
+                    3_000_000),
+            new Preset(R.string.RoundVideoPresetSmooth720,
+                    RoundVideoSession.OutputResolution.P720,
+                    RoundVideoSession.FrameRate.FPS_120,
+                    6_000_000),
+            new Preset(R.string.RoundVideoPresetSharp,
+                    RoundVideoSession.OutputResolution.P720,
+                    RoundVideoSession.FrameRate.FPS_60,
+                    4_500_000),
+            new Preset(R.string.RoundVideoPresetMax,
+                    RoundVideoSession.OutputResolution.P1080,
+                    RoundVideoSession.FrameRate.FPS_60,
+                    8_000_000)
     };
 
     private RecyclerListView listView;
@@ -69,7 +127,7 @@ public class RoundVideoSettingsActivity extends BaseFragment {
     public View createView(Context context) {
         setHasOwnBackground(true);
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        simpleActionBar.setTitle(LocaleController.getString(R.string.RoundVideoSettings));
+        simpleActionBar.setTitle(LocaleController.getString(R.string.RoundVideoCameraSettings));
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -108,7 +166,20 @@ public class RoundVideoSettingsActivity extends BaseFragment {
     }
 
     private void onRowClicked(int position) {
-        if (position == ROW_OUTPUT_RESOLUTION) {
+        if (position == ROW_PRESET) {
+            CharSequence[] labels = new CharSequence[PRESETS.length];
+            for (int i = 0; i < PRESETS.length; i++) {
+                Preset preset = PRESETS[i];
+                labels[i] = LocaleController.getString(preset.titleResId)
+                        + " · " + formatBitrate(preset.bitrate);
+            }
+            showChoice(R.string.RoundVideoPresets, labels, index -> {
+                Preset preset = PRESETS[index];
+                SharedSettings.roundVideoOutputResolution.set(preset.output);
+                SharedSettings.roundVideoFrameRate.set(preset.frameRate);
+                SharedSettings.roundVideoVideoBitrate.set(preset.bitrate);
+            });
+        } else if (position == ROW_OUTPUT_RESOLUTION) {
             final RoundVideoSession.OutputResolution[] resolutions = RoundVideoSession.OutputResolution.values();
             final CharSequence[] resolutionLabels = new CharSequence[resolutions.length];
             for (int i = 0; i < resolutions.length; i++) {
@@ -117,7 +188,15 @@ public class RoundVideoSettingsActivity extends BaseFragment {
             showChoice(
                     R.string.RoundVideoOutputResolution,
                     resolutionLabels,
-                    index -> SharedSettings.roundVideoOutputResolution.set(resolutions[index])
+                    index -> {
+                        RoundVideoSession.OutputResolution output = resolutions[index];
+                        SharedSettings.roundVideoOutputResolution.set(output);
+                        // 1080p tops out at 60 fps: keep the stored rate one it can record.
+                        SharedSettings.roundVideoFrameRate.set(RoundVideoFrameRatePolicy.clamp(
+                                SharedSettings.roundVideoFrameRate.get(),
+                                output
+                        ));
+                    }
             );
         } else if (position == ROW_CAMERA_RESOLUTION) {
             showChoice(
@@ -132,12 +211,19 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                     )
             );
         } else if (position == ROW_FRAME_RATE) {
+            RoundVideoSession.OutputResolution output = SharedSettings.roundVideoOutputResolution.get();
+            final ArrayList<RoundVideoSession.FrameRate> rates = new ArrayList<>();
+            for (RoundVideoSession.FrameRate rate : RoundVideoSession.FrameRate.values()) {
+                if (RoundVideoFrameRatePolicy.isAllowed(rate, output)) rates.add(rate);
+            }
+            CharSequence[] labels = new CharSequence[rates.size()];
+            for (int i = 0; i < labels.length; i++) {
+                labels[i] = rates.get(i).getValue() + " FPS";
+            }
             showChoice(
                     R.string.RoundVideoFrameRate,
-                    new CharSequence[]{"30 FPS", "60 FPS"},
-                    index -> SharedSettings.roundVideoFrameRate.set(index == 0
-                            ? RoundVideoSession.FrameRate.FPS_30
-                            : RoundVideoSession.FrameRate.FPS_60)
+                    labels,
+                    index -> SharedSettings.roundVideoFrameRate.set(rates.get(index))
             );
         } else if (position == ROW_BITRATE) {
             CharSequence[] labels = new CharSequence[BITRATES.length];
@@ -175,6 +261,18 @@ public class RoundVideoSettingsActivity extends BaseFragment {
         return (bitrate / 1_000) + " kbps";
     }
 
+    /** Bytes one minute of video at the bitrate takes, with its audio track. */
+    private static long bytesPerMinute(int videoBitrate) {
+        return (long) (videoBitrate + AUDIO_BITRATE) * 60L / 8L;
+    }
+
+    private static String currentPresetLabel() {
+        for (Preset preset : PRESETS) {
+            if (preset.isCurrent()) return LocaleController.getString(preset.titleResId);
+        }
+        return LocaleController.getString(R.string.RoundVideoPresetCustom);
+    }
+
     private interface ChoiceHandler {
         void onChoice(int index);
     }
@@ -202,12 +300,8 @@ public class RoundVideoSettingsActivity extends BaseFragment {
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            int position = holder.getAdapterPosition();
-            return position == ROW_OUTPUT_RESOLUTION
-                    || position == ROW_CAMERA_RESOLUTION
-                    || position == ROW_FRAME_RATE
-                    || position == ROW_BITRATE
-                    || position == ROW_COMPOSITION;
+            int type = holder.getItemViewType();
+            return type == TYPE_VALUE || type == TYPE_CHECK;
         }
 
         @NonNull
@@ -234,21 +328,36 @@ public class RoundVideoSettingsActivity extends BaseFragment {
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            if (holder.getItemViewType() == TYPE_HEADER) {
+            int type = holder.getItemViewType();
+            if (type == TYPE_HEADER) {
                 HeaderCell cell = (HeaderCell) holder.itemView;
-                cell.setText(position == ROW_GENERAL_HEADER
-                        ? LocaleController.getString(R.string.RoundVideoGeneral)
-                        : LocaleController.getString(R.string.RoundVideoComposition));
-            } else if (holder.getItemViewType() == TYPE_CHECK) {
+                int text;
+                if (position == ROW_PRESETS_HEADER) {
+                    text = R.string.RoundVideoPresets;
+                } else if (position == ROW_QUALITY_HEADER) {
+                    text = R.string.RoundVideoQuality;
+                } else if (position == ROW_FRAME_RATE_HEADER) {
+                    text = R.string.RoundVideoSmoothness;
+                } else {
+                    text = R.string.RoundVideoComposition;
+                }
+                cell.setText(LocaleController.getString(text));
+            } else if (type == TYPE_CHECK) {
                 TextCheckCell cell = (TextCheckCell) holder.itemView;
                 cell.setTextAndCheck(
                         LocaleController.getString(R.string.RoundVideoCompositionEnabled),
                         SharedSettings.roundVideoComposition.get(),
                         false
                 );
-            } else if (holder.getItemViewType() == TYPE_VALUE) {
+            } else if (type == TYPE_VALUE) {
                 TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                if (position == ROW_OUTPUT_RESOLUTION) {
+                if (position == ROW_PRESET) {
+                    cell.setTextAndValue(
+                            LocaleController.getString(R.string.RoundVideoPreset),
+                            currentPresetLabel(),
+                            false
+                    );
+                } else if (position == ROW_OUTPUT_RESOLUTION) {
                     cell.setTextAndValue(
                             LocaleController.getString(R.string.RoundVideoOutputResolution),
                             SharedSettings.roundVideoOutputResolution.get().getSize() + "p",
@@ -261,10 +370,14 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                             true
                     );
                 } else if (position == ROW_FRAME_RATE) {
+                    RoundVideoSession.FrameRate rate = RoundVideoFrameRatePolicy.clamp(
+                            SharedSettings.roundVideoFrameRate.get(),
+                            SharedSettings.roundVideoOutputResolution.get()
+                    );
                     cell.setTextAndValue(
                             LocaleController.getString(R.string.RoundVideoFrameRate),
-                            SharedSettings.roundVideoFrameRate.get().getValue() + " FPS",
-                            true
+                            rate.getValue() + " FPS",
+                            false
                     );
                 } else {
                     cell.setTextAndValue(
@@ -275,21 +388,38 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                 }
             } else {
                 TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
-                cell.setText(position == ROW_GENERAL_INFO
-                        ? LocaleController.getString(R.string.RoundVideoGeneralInfo)
-                        : LocaleController.getString(R.string.RoundVideoCompositionInfo));
+                if (position == ROW_PRESET_INFO) {
+                    cell.setText(LocaleController.getString(R.string.RoundVideoPresetInfo));
+                } else if (position == ROW_QUALITY_INFO) {
+                    cell.setText(LocaleController.formatString(
+                            R.string.RoundVideoSizeInfo,
+                            AndroidUtilities.formatFileSize(
+                                    bytesPerMinute(SharedSettings.roundVideoVideoBitrate.get())
+                            )
+                    ));
+                } else if (position == ROW_FRAME_RATE_INFO) {
+                    cell.setText(LocaleController.getString(R.string.RoundVideoFrameRateInfo));
+                } else {
+                    cell.setText(LocaleController.getString(R.string.RoundVideoCompositionInfo));
+                }
             }
         }
 
         @Override
         public int getItemViewType(int position) {
-            if (position == ROW_GENERAL_HEADER || position == ROW_COMPOSITION_HEADER) {
+            if (position == ROW_PRESETS_HEADER
+                    || position == ROW_QUALITY_HEADER
+                    || position == ROW_FRAME_RATE_HEADER
+                    || position == ROW_COMPOSITION_HEADER) {
                 return TYPE_HEADER;
             }
             if (position == ROW_COMPOSITION) {
                 return TYPE_CHECK;
             }
-            if (position == ROW_GENERAL_INFO || position == ROW_COMPOSITION_INFO) {
+            if (position == ROW_PRESET_INFO
+                    || position == ROW_QUALITY_INFO
+                    || position == ROW_FRAME_RATE_INFO
+                    || position == ROW_COMPOSITION_INFO) {
                 return TYPE_INFO;
             }
             return TYPE_VALUE;

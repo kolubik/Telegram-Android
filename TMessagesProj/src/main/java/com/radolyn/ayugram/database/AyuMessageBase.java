@@ -29,6 +29,7 @@ public abstract class AyuMessageBase {
     public String fwdName;
     public int fwdDate;
     public String fwdPostAuthor;
+    public String postAuthor; // signature of a signed channel post
     public int replyFlags;
     public int replyMessageId;
     public long replyPeerId;
