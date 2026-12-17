@@ -281,4 +281,6 @@
     <string name="AyuGhostHeader">Режим призрака</string>
     <string name="AyuSavingInfo">Копии хранятся только на этом устройстве. Если вы удалите сообщение сами, копия не сохраняется.</string>
     <string name="AyuWas">Ранее, %1$s</string>
+    <string name="AyuSettingsInfo">Режим призрака, удалённые и изменённые</string>
+    <string name="AyuDiag">Удалений от сервера: %1$d, найдено в кэше: %2$d. Сохранено: %3$d удалённых, %4$d прошлых версий.</string>
 </resources>

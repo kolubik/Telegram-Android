@@ -45,6 +45,8 @@ public final class AyuHooks {
                 return;
             }
             final ArrayList<TLRPC.Message> messages = MessagesStorage.getInstance(account).getMessagesForAyuOnQueue(key, ids);
+            AyuConfig.countDeletesSeen(ids.size());
+            AyuConfig.countDeletesFound(messages.size());
             final MessagesController controller = MessagesController.getInstance(account);
             final int now = (int) (System.currentTimeMillis() / 1000);
             for (TLRPC.Message message : messages) {

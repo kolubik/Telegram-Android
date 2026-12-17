@@ -15808,6 +15808,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             });
             getMessagesStorage().deletePushMessages(dialogId, ids);
+            // AyuGram: a deletion that arrives by push, while the app is in the background.
+            com.radolyn.ayugram.utils.AyuState.markServerDeleted(channelId != 0 ? -channelId : 0, ids);
+            com.radolyn.ayugram.AyuHooks.beforeServerDelete(currentAccount, channelId != 0 ? -channelId : 0, ids);
             ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(dialogId, ids, false, true, 0, 0);
             getMessagesStorage().updateDialogsWithDeletedMessages(dialogId, channelId, ids, dialogIds);
         });

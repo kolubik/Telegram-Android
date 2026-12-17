@@ -12193,4 +12193,6 @@
     <string name="AyuGhostHeader">Ghost mode</string>
     <string name="AyuSavingInfo">Copies are kept only on this device. Deleting a message yourself does not keep a copy.</string>
     <string name="AyuWas">Earlier version, %1$s</string>
+    <string name="AyuSettingsInfo">Ghost mode, deleted and edited messages</string>
+    <string name="AyuDiag">Deletions from the server: %1$d, found in cache: %2$d. Kept: %3$d deleted, %4$d earlier versions.</string>
 </resources>

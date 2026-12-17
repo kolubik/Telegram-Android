@@ -140,6 +140,20 @@ public final class AyuStore extends SQLiteOpenHelper {
         db.delete(DELETED, "userId = ? AND dialogId = ? AND messageId = ?", args(userId, dialogId, messageId));
     }
 
+    public synchronized int countDeleted() {
+        return count(DELETED);
+    }
+
+    public synchronized int countEdited() {
+        return count(EDITED);
+    }
+
+    private int count(String table) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
     // -------------------------------------------------------------- edited
 
     public synchronized void insertEdited(EditedMessage message) {

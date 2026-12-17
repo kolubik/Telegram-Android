@@ -46,6 +46,19 @@ public class AyuSettingsActivity extends BaseFragment {
         final LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
 
+        // Where deleted messages stand: seen from the server, found in Telegram's cache, kept.
+        final TextInfoPrivacyCell diag = new TextInfoPrivacyCell(context);
+        int kept = 0;
+        int edits = 0;
+        try {
+            kept = com.radolyn.ayugram.database.AyuStore.get().countDeleted();
+            edits = com.radolyn.ayugram.database.AyuStore.get().countEdited();
+        } catch (Exception ignore) {
+        }
+        diag.setText(LocaleController.formatString(R.string.AyuDiag,
+                AyuConfig.diag("diagDeletesSeen"), AyuConfig.diag("diagDeletesFound"), kept, edits));
+        content.addView(diag, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
         header(context, content, R.string.AyuGhostHeader);
         ghostCell = check(context, content, LocaleController.getString(R.string.AyuGhostMode), AyuConfig.isGhostModeActive(), true);
         ghostCell.setOnClickListener(v -> {

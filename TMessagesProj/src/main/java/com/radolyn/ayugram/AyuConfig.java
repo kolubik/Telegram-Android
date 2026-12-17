@@ -67,9 +67,36 @@ public final class AyuConfig {
         }
     }
 
+    /** The current value, defaults included (an unset key is not "off"). */
     public static boolean get(String key) {
         load();
-        return prefs().getBoolean(key, false);
+        switch (key) {
+            case "saveDeletedMessages": return saveDeletedMessages;
+            case "saveMessagesHistory": return saveMessagesHistory;
+            case "saveMedia": return saveMedia;
+            case "saveReactions": return saveReactions;
+            case "saveForBots": return saveForBots;
+            case "sendReadPackets": return sendReadPackets;
+            case "sendOnlinePackets": return sendOnlinePackets;
+            case "sendUploadProgress": return sendUploadProgress;
+            default: throw new IllegalArgumentException(key);
+        }
+    }
+
+    // Diagnostics shown in AyuGram settings: where in the chain deleted messages stop.
+    public static void countDeletesSeen(int n) { bump("diagDeletesSeen", n); }
+    public static void countDeletesFound(int n) { bump("diagDeletesFound", n); }
+
+    private static synchronized void bump(String key, int n) {
+        if (n <= 0) {
+            return;
+        }
+        final SharedPreferences p = prefs();
+        p.edit().putInt(key, p.getInt(key, 0) + n).apply();
+    }
+
+    public static int diag(String key) {
+        return prefs().getInt(key, 0);
     }
 
     public static boolean isGhostModeActive() {
