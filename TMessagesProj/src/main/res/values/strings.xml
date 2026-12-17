@@ -12194,6 +12194,10 @@
     <string name="AyuSavingInfo">Copies are kept only on this device. Deleting a message yourself does not keep a copy.</string>
     <string name="AyuWas">Earlier version, %1$s</string>
     <string name="AyuSettingsInfo">Ghost mode, deleted and edited messages</string>
+    <string name="AyuLookHeader">Look</string>
+    <string name="AyuLiquidGlass">Liquid glass</string>
+    <string name="AyuLiquidGlassInfo">Glass panels for the tab bar, the chat header, menus and sheets. Turn it off on a slow device or to save battery.</string>
+    <string name="AyuLiquidGlassUnsupported">Liquid glass needs Android 13 or newer and a device of average performance or better.</string>
     <string name="AyuOnceMark">one-time</string>
     <string name="AyuShowOnce">Show one-time as ordinary</string>
     <string name="AyuAllowScreenshots">Allow screenshots</string>

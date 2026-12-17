@@ -282,6 +282,10 @@
     <string name="AyuSavingInfo">Копии хранятся только на этом устройстве. Если вы удалите сообщение сами, копия не сохраняется.</string>
     <string name="AyuWas">Ранее, %1$s</string>
     <string name="AyuSettingsInfo">Режим призрака, удалённые и изменённые</string>
+    <string name="AyuLookHeader">Внешний вид</string>
+    <string name="AyuLiquidGlass">Liquid glass</string>
+    <string name="AyuLiquidGlassInfo">Стеклянные панели для нижних вкладок, шапки чата, меню и шторок. Выключите на слабом устройстве или чтобы беречь батарею.</string>
+    <string name="AyuLiquidGlassUnsupported">Liquid glass нужен Android 13 или новее и устройство со средней производительностью или выше.</string>
     <string name="AyuOnceMark">одноразовое</string>
     <string name="AyuShowOnce">Показывать одноразовые как обычные</string>
     <string name="AyuAllowScreenshots">Разрешить скриншоты</string>

@@ -115,6 +115,21 @@ public class AyuSettingsActivity extends BaseFragment {
         sizeLimit(context, content);
         info(context, content, R.string.AyuPreloadInfo);
 
+        header(context, content, R.string.AyuLookHeader);
+        if (org.telegram.messenger.SharedConfig.getDevicePerformanceClass() >= org.telegram.messenger.SharedConfig.PERFORMANCE_CLASS_AVERAGE
+                && android.os.Build.VERSION.SDK_INT >= 33) {
+            final TextCheckCell glass = check(context, content, LocaleController.getString(R.string.AyuLiquidGlass),
+                    org.telegram.messenger.LiteMode.isEnabledSetting(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS), true);
+            glass.setOnClickListener(v -> {
+                final boolean on = !org.telegram.messenger.LiteMode.isEnabledSetting(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
+                org.telegram.messenger.LiteMode.toggleFlag(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS, on);
+                glass.setChecked(on);
+            });
+            info(context, content, R.string.AyuLiquidGlassInfo);
+        } else {
+            info(context, content, R.string.AyuLiquidGlassUnsupported);
+        }
+
         header(context, content, R.string.AyuSpeedHeader);
         toggle(context, content, R.string.AyuMaxRefreshRate, "maxRefreshRate", AyuConfig.maxRefreshRate, false);
         info(context, content, R.string.AyuMaxRefreshRateInfo);

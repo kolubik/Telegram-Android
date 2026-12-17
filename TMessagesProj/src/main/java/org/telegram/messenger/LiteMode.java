@@ -86,8 +86,9 @@ public class LiteMode {
         FLAG_CALLS_ANIMATIONS |
         FLAG_AUTOPLAY_VIDEOS |
         FLAG_AUTOPLAY_GIFS |
-        FLAG_PARTICLES
-    ); // 262143
+        FLAG_PARTICLES |
+        FLAG_LIQUID_GLASS
+    ); // 262143 + liquid glass, see the migration below
     public static int PRESET_POWER_SAVER = 0;
 
     private static int BATTERY_LOW = 10;
@@ -344,6 +345,16 @@ public class LiteMode {
 
         int prevValue = value;
         value = preferences.getInt("lite_mode6", defaultValue);
+        // AyuGram: the glass was left out of the presets and stripped on migration,
+        // so an existing install never had it. Turn it on once, where the device can
+        // render it; the switch in AyuGram settings turns it off again.
+        if (!preferences.getBoolean("ayu_liquid_glass_v1", false)) {
+            preferences.edit().putBoolean("ayu_liquid_glass_v1", true).apply();
+            if (Build.VERSION.SDK_INT >= 33 && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE) {
+                value |= FLAG_LIQUID_GLASS;
+                preferences.edit().putInt("lite_mode6", value).apply();
+            }
+        }
         if (loaded) {
             onFlagsUpdate(prevValue, value);
         }
