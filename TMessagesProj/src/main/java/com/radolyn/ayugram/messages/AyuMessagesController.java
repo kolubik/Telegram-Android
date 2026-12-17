@@ -80,6 +80,7 @@ public final class AyuMessagesController {
                 }
             }
             store.insertEdited(revision);
+            com.radolyn.ayugram.utils.AyuNotifier.onEdited(prefs.getAccountId(), revision, newMessage);
         } catch (Exception e) {
             FileLog.e("AyuGram: onMessageEdited", e);
         }
@@ -125,6 +126,10 @@ public final class AyuMessagesController {
                     }
                     store.insertReaction(r);
                 }
+            }
+            // One-time media the account viewed was not deleted by anyone: nothing to tell.
+            if (!force && fakeId > 0) {
+                com.radolyn.ayugram.utils.AyuNotifier.onDeleted(prefs.getAccountId(), deleted);
             }
             // Keep the folder inside its limit; throttled, so this is cheap.
             com.radolyn.ayugram.utils.AyuStorage.sweepLater();

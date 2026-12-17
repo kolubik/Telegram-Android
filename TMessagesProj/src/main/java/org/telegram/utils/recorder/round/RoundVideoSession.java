@@ -230,6 +230,7 @@ public final class RoundVideoSession {
         private int videoBitrate;
         private long maximumDurationMs = DEFAULT_MAXIMUM_DURATION_MS;
         private boolean compositionEnabled = true;
+        private boolean stabilizationEnabled;
         private boolean appendOnlyOutput;
         private Listener listener;
         private OutputListener outputListener;
@@ -278,6 +279,15 @@ public final class RoundVideoSession {
         }
 
         /** Enables the circular blur, dimming and Telegram overlays. */
+        /**
+         * Asks the camera for video stabilization where it offers it. It crops the frame a
+         * little, and a constrained high-speed session at 120 fps runs without it.
+         */
+        public @NonNull Builder setStabilizationEnabled(boolean enabled) {
+            stabilizationEnabled = enabled;
+            return this;
+        }
+
         public @NonNull Builder setCompositionEnabled(boolean enabled) {
             compositionEnabled = enabled;
             return this;
@@ -540,6 +550,7 @@ public final class RoundVideoSession {
     private final CameraResolution requestedCameraResolution;
     private final FrameRate requestedFrameRate;
     private final boolean compositionEnabled;
+    private final boolean stabilizationEnabled;
     private final boolean appendOnlyOutput;
     private final long maximumDurationMs;
 
@@ -614,6 +625,7 @@ public final class RoundVideoSession {
         requestedFrameRate = builder.frameRate;
         maximumDurationMs = builder.maximumDurationMs;
         compositionEnabled = builder.compositionEnabled;
+        stabilizationEnabled = builder.stabilizationEnabled;
         appendOnlyOutput = builder.appendOnlyOutput;
         listener = builder.listener;
         outputListener = builder.outputListener;
@@ -626,6 +638,7 @@ public final class RoundVideoSession {
                 + ", cameraMode=" + requestedCameraResolution
                 + ", fps=" + requestedFrameRate.getValue()
                 + ", composition=" + compositionEnabled
+                + ", stabilization=" + stabilizationEnabled
                 + ", appendOnlyOutput=" + appendOnlyOutput
                 + ", facing=" + requestedFacing
                 + ", maxDurationMs=" + maximumDurationMs);
@@ -637,6 +650,7 @@ public final class RoundVideoSession {
                 requestedCameraResolution,
                 requestedFrameRate,
                 compositionEnabled,
+                stabilizationEnabled,
                 diagnostics,
                 cameraCallback
         );

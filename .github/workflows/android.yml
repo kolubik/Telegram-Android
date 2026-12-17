@@ -1,0 +1,70 @@
+# Builds the arm64 APK on every push to the fork's branch, or on demand from the
+# Actions tab, runs the unit tests, signs it with your key and keeps it as a
+# downloadable artifact. Secrets it reads are described in docs/SIGNING.md.
+name: Android APK
+
+on:
+  push:
+    branches: [feature/ayugram-port]
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK parts
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Telegram API keys
+        env:
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+        run: |
+          if [ -z "$TELEGRAM_APP_ID" ] || [ -z "$TELEGRAM_APP_HASH" ]; then
+            echo "::error::Add the TELEGRAM_APP_ID and TELEGRAM_APP_HASH secrets (docs/SIGNING.md)."
+            exit 1
+          fi
+          printf 'APP_ID=%s\nAPP_HASH=%s\n' "$TELEGRAM_APP_ID" "$TELEGRAM_APP_HASH" > local.properties
+
+      - name: Unit tests
+        run: ./gradlew :TMessagesProj:testDebugUnitTest --no-daemon
+
+      - name: Build
+        run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon
+
+      - name: Sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: scripts/sign-apk.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kolubik-ayugram-${{ github.run_number }}
+          path: out/*.apk
+          retention-days: 30
+          compression-level: 0

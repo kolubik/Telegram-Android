@@ -72,6 +72,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private final boolean secretChat;
     private final View parentView;
     private final CameraContainer cameraContainer;
+    private android.widget.TextView fpsLabel;
     private final RoundVideoProgressView progressView;
     private final FrameLayout previewContainer;
     private final TextureView textureView;
@@ -258,6 +259,20 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         buttonsLayout.addView(flashButton, LayoutHelper.createLinear(44, 44));
         flashButton.setOnClickListener(view -> toggleFlash());
 
+        // The rate the camera actually records at, so a step down from 120 or 60 shows at once.
+        fpsLabel = new android.widget.TextView(context);
+        fpsLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12);
+        fpsLabel.setTypeface(AndroidUtilities.bold());
+        fpsLabel.setTextColor(0xffffffff);
+        fpsLabel.setPadding(dp(8), dp(3), dp(8), dp(3));
+        final android.graphics.drawable.GradientDrawable fpsBackground = new android.graphics.drawable.GradientDrawable();
+        fpsBackground.setCornerRadius(dp(10));
+        fpsBackground.setColor(0x66000000);
+        fpsLabel.setBackground(fpsBackground);
+        fpsLabel.setVisibility(GONE);
+        buttonsLayout.addView(fpsLabel, LayoutHelper.createLinear(
+                LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 4, 0, 0, 0));
+
         buttonIconSize = dp(isNewDesign ? 24 : 28);
         switchCameraDrawable = new RLottieDrawable(
                 R.raw.roundcamera_flip,
@@ -401,6 +416,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                         activeOutputResolution
                 ))
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
+                .setStabilizationEnabled(SharedSettings.roundVideoStabilization.get())
                 .setAppendOnlyOutput(secretChat)
                 .setListener(sessionListener)
                 .setOutputListener(upload)
@@ -725,6 +741,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 saveLastCameraBitmap(true);
             }
             lastVisibleDurationMs = Math.max(lastVisibleDurationMs, info.getRecordedDurationMs());
+            updateFpsLabel(info);
             if (info.getState() == RoundVideoSession.State.RECORDING) {
                 stopHeavyOperations();
                 hideInitialPlaceholder();
@@ -1035,6 +1052,22 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             }
             flashButton.setImageDrawable(flashOnDrawable);
         }
+    }
+
+    private void updateFpsLabel(@NonNull RoundVideoSession.StateInfo info) {
+        if (fpsLabel == null) {
+            return;
+        }
+        RoundVideoSession.FrameRate active = session == null ? null : session.getActiveFrameRate();
+        if (active == null) {
+            fpsLabel.setVisibility(GONE);
+            return;
+        }
+        RoundVideoSession.FrameRate requested = session.getRequestedFrameRate();
+        fpsLabel.setText(requested != null && requested.getValue() > active.getValue()
+                ? LocaleController.formatString(R.string.RoundVideoFpsLower, active.getValue(), requested.getValue())
+                : LocaleController.formatString(R.string.RoundVideoFps, active.getValue()));
+        fpsLabel.setVisibility(VISIBLE);
     }
 
     private void updateButtons() {

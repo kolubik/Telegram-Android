@@ -108,4 +108,15 @@ public final class AyuStoragePlan {
         return (value < 10 ? String.format(java.util.Locale.US, "%.1f", value)
                 : String.valueOf(Math.round(value))) + " " + units[unit];
     }
+
+    /**
+     * The time before which kept rows are forgotten, in unix seconds, for a keeping period of
+     * {@code days}; 0 when they are kept forever.
+     */
+    public static int retentionCutoff(int nowSeconds, int days) {
+        if (days <= 0) {
+            return 0;
+        }
+        return (int) Math.max(1L, nowSeconds - days * 86_400L);
+    }
 }

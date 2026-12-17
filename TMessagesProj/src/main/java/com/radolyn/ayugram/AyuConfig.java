@@ -2,6 +2,9 @@ package com.radolyn.ayugram;
 
 import android.content.SharedPreferences;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.TLRPC;
@@ -43,6 +46,20 @@ public final class AyuConfig {
     /** Show cloud one-time photos and videos as ordinary ones, marked as one-time. */
     public static volatile boolean showOnceAsRegular;
 
+    // Notifying when someone deletes or edits a message.
+    public static volatile boolean notifyDeleted;
+    public static volatile boolean notifyEdited;
+    /** Private chats only: a busy group would notify all day. */
+    public static volatile boolean notifyPrivateOnly;
+    /** Ask for the fingerprint or device PIN before showing the archive. */
+    public static volatile boolean lockArchive;
+    /** Kept messages older than this many days are forgotten; 0 keeps them forever. */
+    public static volatile int retentionDays;
+    /** Chats nothing is kept from. */
+    private static volatile Set<Long> excludedDialogs = new HashSet<>();
+    /** Chats kept from, but without notifications. */
+    private static volatile Set<Long> mutedDialogs = new HashSet<>();
+
     // Ghost mode: each is what Telegram normally sends; ghost mode turns all three off.
     public static volatile boolean sendReadPackets;
     public static volatile boolean sendOnlinePackets;
@@ -80,6 +97,13 @@ public final class AyuConfig {
         maxRefreshRate = p.getBoolean("maxRefreshRate", true);
         allowScreenshots = p.getBoolean("allowScreenshots", true);
         showOnceAsRegular = p.getBoolean("showOnceAsRegular", true);
+        notifyDeleted = p.getBoolean("notifyDeleted", true);
+        notifyEdited = p.getBoolean("notifyEdited", false);
+        notifyPrivateOnly = p.getBoolean("notifyPrivateOnly", true);
+        lockArchive = p.getBoolean("lockArchive", false);
+        retentionDays = p.getInt("retentionDays", 0);
+        excludedDialogs = readIds(p, "excludedDialogs");
+        mutedDialogs = readIds(p, "notifyMutedDialogs");
         sendReadPackets = p.getBoolean("sendReadPackets", true);
         sendOnlinePackets = p.getBoolean("sendOnlinePackets", true);
         sendUploadProgress = p.getBoolean("sendUploadProgress", true);
@@ -106,6 +130,10 @@ public final class AyuConfig {
             case "maxRefreshRate": maxRefreshRate = value; break;
             case "allowScreenshots": allowScreenshots = value; break;
             case "showOnceAsRegular": showOnceAsRegular = value; break;
+            case "notifyDeleted": notifyDeleted = value; break;
+            case "notifyEdited": notifyEdited = value; break;
+            case "notifyPrivateOnly": notifyPrivateOnly = value; break;
+            case "lockArchive": lockArchive = value; break;
             case "sendReadPackets": sendReadPackets = value; break;
             case "sendOnlinePackets": sendOnlinePackets = value; break;
             case "sendUploadProgress": sendUploadProgress = value; break;
@@ -133,6 +161,10 @@ public final class AyuConfig {
             case "maxRefreshRate": return maxRefreshRate;
             case "allowScreenshots": return allowScreenshots;
             case "showOnceAsRegular": return showOnceAsRegular;
+            case "notifyDeleted": return notifyDeleted;
+            case "notifyEdited": return notifyEdited;
+            case "notifyPrivateOnly": return notifyPrivateOnly;
+            case "lockArchive": return lockArchive;
             case "sendReadPackets": return sendReadPackets;
             case "sendOnlinePackets": return sendOnlinePackets;
             case "sendUploadProgress": return sendUploadProgress;
@@ -150,6 +182,71 @@ public final class AyuConfig {
         load();
         savedLimitGb = Math.max(0, gb);
         prefs().edit().putInt("savedLimitGb", savedLimitGb).apply();
+    }
+
+    public static void setRetentionDays(int days) {
+        load();
+        retentionDays = Math.max(0, days);
+        prefs().edit().putInt("retentionDays", retentionDays).apply();
+    }
+
+    // ------------------------------------------------------------ per-chat sets
+
+    private static Set<Long> readIds(SharedPreferences p, String key) {
+        final Set<Long> ids = new HashSet<>();
+        final Set<String> stored = p.getStringSet(key, null);
+        if (stored != null) {
+            for (String value : stored) {
+                try {
+                    ids.add(Long.parseLong(value));
+                } catch (NumberFormatException ignore) {
+                }
+            }
+        }
+        return ids;
+    }
+
+    private static Set<Long> writeIds(String key, Set<Long> current, long dialogId, boolean add) {
+        // Copy on write: readers on other threads keep a set nobody changes under them.
+        final Set<Long> next = new HashSet<>(current);
+        if (add) {
+            next.add(dialogId);
+        } else {
+            next.remove(dialogId);
+        }
+        final Set<String> stored = new HashSet<>();
+        for (Long id : next) {
+            stored.add(String.valueOf(id));
+        }
+        prefs().edit().putStringSet(key, stored).apply();
+        return next;
+    }
+
+    /** True when nothing from the chat is kept. */
+    public static boolean isExcluded(long dialogId) {
+        load();
+        return excludedDialogs.contains(dialogId);
+    }
+
+    public static synchronized void setExcluded(long dialogId, boolean excluded) {
+        load();
+        excludedDialogs = writeIds("excludedDialogs", excludedDialogs, dialogId, excluded);
+    }
+
+    public static Set<Long> excludedDialogs() {
+        load();
+        return new HashSet<>(excludedDialogs);
+    }
+
+    /** True when the chat's deletions and edits are kept quietly. */
+    public static boolean isNotifyMuted(long dialogId) {
+        load();
+        return mutedDialogs.contains(dialogId);
+    }
+
+    public static synchronized void setNotifyMuted(long dialogId, boolean muted) {
+        load();
+        mutedDialogs = writeIds("notifyMutedDialogs", mutedDialogs, dialogId, muted);
     }
 
     /**
@@ -216,12 +313,12 @@ public final class AyuConfig {
 
     public static boolean saveDeletedMessageFor(int accountId, long dialogId) {
         load();
-        return saveDeletedMessages && notABot(accountId, dialogId);
+        return saveDeletedMessages && !excludedDialogs.contains(dialogId) && notABot(accountId, dialogId);
     }
 
     public static boolean saveEditedMessageFor(int accountId, long dialogId) {
         load();
-        return saveMessagesHistory && notABot(accountId, dialogId);
+        return saveMessagesHistory && !excludedDialogs.contains(dialogId) && notABot(accountId, dialogId);
     }
 
     private static boolean notABot(int accountId, long dialogId) {

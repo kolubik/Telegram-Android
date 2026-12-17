@@ -154,6 +154,7 @@ final class RoundVideoCameraController {
     private final RoundVideoSession.CameraResolution requestedCameraResolution;
     private final RoundVideoSession.FrameRate requestedFrameRate;
     private final boolean compositionEnabled;
+    private final boolean stabilizationEnabled;
     private final RoundVideoDiagnostics diagnostics;
     private final Callback callback;
     private final Rect zoomCropRect = new Rect();
@@ -325,6 +326,7 @@ final class RoundVideoCameraController {
             @NonNull RoundVideoSession.CameraResolution cameraResolution,
             @NonNull RoundVideoSession.FrameRate frameRate,
             boolean compositionEnabled,
+            boolean stabilizationEnabled,
             @NonNull RoundVideoDiagnostics diagnostics,
             @NonNull Callback callback
     ) {
@@ -338,6 +340,7 @@ final class RoundVideoCameraController {
         this.requestedFrameRate = frameRate;
         this.frameRateCeiling = frameRate;
         this.compositionEnabled = compositionEnabled;
+        this.stabilizationEnabled = stabilizationEnabled;
         this.diagnostics = diagnostics;
         this.callback = callback;
         previewView.addOnLayoutChangeListener(layoutChangeListener);
@@ -1738,6 +1741,7 @@ final class RoundVideoCameraController {
                         + ", active=" + activeControls);
             }
         }
+        applyStabilization(builder, selection);
         if (activeControls) {
             applyZoom(builder);
             applyTorch(builder);
@@ -1754,6 +1758,28 @@ final class RoundVideoCameraController {
         builder.setTag(requestGeneration);
         if (torchVerificationPending) torchVerificationGeneration = requestGeneration;
         return builder;
+    }
+
+    /**
+     * Turns on the camera's video stabilization when asked and offered. A high-speed session
+     * accepts no stabilization mode, so 120 fps always runs without it.
+     */
+    private void applyStabilization(
+            @NonNull CaptureRequest.Builder builder,
+            @NonNull CameraSelection selection
+    ) {
+        if (!stabilizationEnabled || RoundVideoFrameRatePolicy.isHighSpeed(selection.frameRate)) {
+            return;
+        }
+        int[] modes = selection.characteristics.get(
+                CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES
+        );
+        if (contains(modes, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON)) {
+            builder.set(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            );
+        }
     }
 
     private void submitRepeatingRequest() throws CameraAccessException {

@@ -35167,7 +35167,9 @@ public class ChatActivity extends BaseFragment implements
                 break;
             }
             case OPTION_AYU_EDIT_HISTORY: {
-                com.radolyn.ayugram.ui.AyuEditHistoryDialog.show(this, selectedObject);
+                if (selectedObject != null) {
+                    presentFragment(com.radolyn.ayugram.ui.AyuSavedActivity.editHistory(dialog_id, selectedObject.getId()));
+                }
                 break;
             }
             case OPTION_COPY: {

@@ -69,4 +69,16 @@ public class AyuStoragePlanTest {
         assertEquals("2.0 GB", AyuStoragePlan.formatSize(2L * 1024 * 1024 * 1024));
         assertEquals("730 MB", AyuStoragePlan.formatSize(730L * 1024 * 1024));
     }
+
+    @Test
+    public void retentionCutoffIsZeroWhenKeptForever() {
+        assertEquals(0, AyuStoragePlan.retentionCutoff(1_800_000_000, 0));
+        assertEquals(0, AyuStoragePlan.retentionCutoff(1_800_000_000, -3));
+    }
+
+    @Test
+    public void retentionCutoffGoesBackWholeDays() {
+        assertEquals(1_800_000_000 - 30 * 86_400, AyuStoragePlan.retentionCutoff(1_800_000_000, 30));
+        assertEquals("never before the epoch", 1, AyuStoragePlan.retentionCutoff(1000, 365));
+    }
 }

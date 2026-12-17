@@ -67,6 +67,12 @@ public final class AyuStorage {
     public static long sweep() {
         try {
             AyuConfig.load();
+            // Rows past the keeping period go first; their files are then orphans below.
+            final int cutoff = AyuStoragePlan.retentionCutoff(
+                    (int) (System.currentTimeMillis() / 1000L), AyuConfig.retentionDays);
+            if (cutoff > 0) {
+                AyuStore.get().deleteOlderThan(cutoff);
+            }
             final List<AyuStoragePlan.Entry> files = list();
             if (files.isEmpty()) {
                 return 0;

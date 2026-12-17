@@ -49,11 +49,12 @@ public class RoundVideoSettingsActivity extends BaseFragment {
     private static final int ROW_FRAME_RATE_HEADER = 8;
     private static final int ROW_FRAME_RATE = 9;
     private static final int ROW_CAMERA_CHECK = 10;
-    private static final int ROW_FRAME_RATE_INFO = 11;
-    private static final int ROW_COMPOSITION_HEADER = 12;
-    private static final int ROW_COMPOSITION = 13;
-    private static final int ROW_COMPOSITION_INFO = 14;
-    private static final int ROW_COUNT = 15;
+    private static final int ROW_STABILIZATION = 11;
+    private static final int ROW_FRAME_RATE_INFO = 12;
+    private static final int ROW_COMPOSITION_HEADER = 13;
+    private static final int ROW_COMPOSITION = 14;
+    private static final int ROW_COMPOSITION_INFO = 15;
+    private static final int ROW_COUNT = 16;
 
     private static final int[] BITRATES = {
             750_000,
@@ -244,6 +245,9 @@ public class RoundVideoSettingsActivity extends BaseFragment {
             adapter.notifyItemChanged(position);
         } else if (position == ROW_CAMERA_CHECK) {
             checkCamera();
+        } else if (position == ROW_STABILIZATION) {
+            SharedSettings.roundVideoStabilization.set(!SharedSettings.roundVideoStabilization.get());
+            adapter.notifyItemChanged(position);
         }
     }
 
@@ -423,11 +427,21 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                 cell.setText(LocaleController.getString(text));
             } else if (type == TYPE_CHECK) {
                 TextCheckCell cell = (TextCheckCell) holder.itemView;
-                cell.setTextAndCheck(
-                        LocaleController.getString(R.string.RoundVideoCompositionEnabled),
-                        SharedSettings.roundVideoComposition.get(),
-                        false
-                );
+                if (position == ROW_STABILIZATION) {
+                    cell.setTextAndValueAndCheck(
+                            LocaleController.getString(R.string.RoundVideoStabilization),
+                            LocaleController.getString(R.string.RoundVideoStabilizationInfo),
+                            SharedSettings.roundVideoStabilization.get(),
+                            true,
+                            false
+                    );
+                } else {
+                    cell.setTextAndCheck(
+                            LocaleController.getString(R.string.RoundVideoCompositionEnabled),
+                            SharedSettings.roundVideoComposition.get(),
+                            false
+                    );
+                }
             } else if (type == TYPE_VALUE) {
                 TextSettingsCell cell = (TextSettingsCell) holder.itemView;
                 if (position == ROW_PRESET) {
@@ -459,7 +473,7 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                             true
                     );
                 } else if (position == ROW_CAMERA_CHECK) {
-                    cell.setText(LocaleController.getString(R.string.RoundVideoCheck), false);
+                    cell.setText(LocaleController.getString(R.string.RoundVideoCheck), true);
                 } else {
                     cell.setTextAndValue(
                             LocaleController.getString(R.string.RoundVideoBitrate),
@@ -494,7 +508,7 @@ public class RoundVideoSettingsActivity extends BaseFragment {
                     || position == ROW_COMPOSITION_HEADER) {
                 return TYPE_HEADER;
             }
-            if (position == ROW_COMPOSITION) {
+            if (position == ROW_COMPOSITION || position == ROW_STABILIZATION) {
                 return TYPE_CHECK;
             }
             if (position == ROW_PRESET_INFO

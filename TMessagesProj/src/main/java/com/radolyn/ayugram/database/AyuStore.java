@@ -364,6 +364,108 @@ public final class AyuStore extends SQLiteOpenHelper {
         return files;
     }
 
+    /**
+     * Forgets rows caught before {@code cutoff} (unix seconds): the keeping period. Their
+     * files are left to the sweep, which removes what no row points at.
+     */
+    public synchronized int deleteOlderThan(int cutoff) {
+        final SQLiteDatabase db = getWritableDatabase();
+        final String[] where = {String.valueOf(cutoff)};
+        db.execSQL("DELETE FROM " + REACTION + " WHERE deletedMessageId IN (SELECT fakeId FROM " + DELETED +
+                " WHERE entityCreateDate > 0 AND entityCreateDate < ?)", new Object[]{cutoff});
+        int removed = db.delete(DELETED, "entityCreateDate > 0 AND entityCreateDate < ?", where);
+        removed += db.delete(EDITED, "entityCreateDate > 0 AND entityCreateDate < ?", where);
+        return removed;
+    }
+
+    // ----------------------------------------------------------- backup
+
+    /**
+     * Copies the database file to {@code target}. Holds the store's lock, so no write lands
+     * half-way, and folds the write-ahead log into the main file first.
+     */
+    public synchronized void copyTo(java.io.File target) throws java.io.IOException {
+        final SQLiteDatabase db = getWritableDatabase();
+        try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+            c.moveToFirst();
+        } catch (Exception ignore) {
+            // Not in WAL mode: the main file is already whole.
+        }
+        final java.io.File source = ApplicationLoader.applicationContext.getDatabasePath(NAME);
+        if (!org.telegram.messenger.AndroidUtilities.copyFile(source, target)) {
+            throw new java.io.IOException("could not copy " + source);
+        }
+    }
+
+    /** True when the file opens as a store of this app: both message tables are there. */
+    public static boolean looksLikeStore(java.io.File file) {
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+             Cursor c = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)",
+                     new String[]{DELETED, EDITED})) {
+            return c.getCount() == 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Puts {@code source} in place of the database. The open store is closed first, under its
+     * lock, and the next {@link #get()} opens the new file, upgrading it when it is older.
+     */
+    public static void replaceWith(java.io.File source) throws java.io.IOException {
+        synchronized (AyuStore.class) {
+            final AyuStore old = instance;
+            if (old != null) {
+                synchronized (old) {
+                    old.close();
+                }
+            }
+            instance = null;
+            final java.io.File target = ApplicationLoader.applicationContext.getDatabasePath(NAME);
+            for (String suffix : new String[]{"-wal", "-shm", "-journal"}) {
+                new java.io.File(target.getPath() + suffix).delete();
+            }
+            if (!org.telegram.messenger.AndroidUtilities.copyFile(source, target)) {
+                throw new java.io.IOException("could not write " + target);
+            }
+        }
+    }
+
+    /** Moves kept file paths from the backed-up phone's folder to this one's. */
+    public synchronized void rebaseMediaPaths(String oldRoot, String newRoot) {
+        if (oldRoot == null || oldRoot.isEmpty() || oldRoot.equals(newRoot)) {
+            return;
+        }
+        final SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String table : new String[]{DELETED, EDITED}) {
+                for (String column : new String[]{"mediaPath", "hqThumbPath"}) {
+                    final List<long[]> ids = new ArrayList<>();
+                    final List<String> paths = new ArrayList<>();
+                    try (Cursor c = db.rawQuery("SELECT fakeId, " + column + " FROM " + table +
+                            " WHERE " + column + " IS NOT NULL", null)) {
+                        while (c.moveToNext()) {
+                            ids.add(new long[]{c.getLong(0)});
+                            paths.add(c.getString(1));
+                        }
+                    }
+                    for (int i = 0; i < ids.size(); i++) {
+                        final String moved = com.radolyn.ayugram.utils.AyuBackupPlan.rebase(paths.get(i), oldRoot, newRoot);
+                        if (moved != null && !moved.equals(paths.get(i))) {
+                            final ContentValues v = new ContentValues();
+                            v.put(column, moved);
+                            db.update(table, v, "fakeId = ?", new String[]{String.valueOf(ids.get(i)[0])});
+                        }
+                    }
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     /** Forgets everything kept, for the "clear" button. */
     public synchronized void deleteEverything() {
         final SQLiteDatabase db = getWritableDatabase();

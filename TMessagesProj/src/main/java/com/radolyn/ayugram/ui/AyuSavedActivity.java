@@ -23,6 +23,7 @@ import com.radolyn.ayugram.database.AyuMessageBase;
 import com.radolyn.ayugram.database.AyuStore;
 import com.radolyn.ayugram.database.DeletedMessage;
 import com.radolyn.ayugram.database.DeletedMessageFull;
+import com.radolyn.ayugram.database.DeletedMessageReaction;
 import com.radolyn.ayugram.database.EditedMessage;
 import com.radolyn.ayugram.history.AyuHistoryHook;
 import com.radolyn.ayugram.history.AyuMessageUtils;
@@ -85,6 +86,9 @@ public class AyuSavedActivity extends BaseFragment {
     private static final int FILTER_THEIRS = 12;
     private static final int MODE_DELETED = 13;
     private static final int MODE_EDITED = 14;
+    private static final int EXPORT_ITEM = 15;
+    private static final int EXCLUDE_ITEM = 16;
+    private static final int MUTE_ITEM = 17;
 
     private static final int VIEW_LIST = 0;
     private static final int VIEW_DAY = 1;
@@ -113,20 +117,32 @@ public class AyuSavedActivity extends BaseFragment {
         final int date;
         /** The message id for versions of an edited message, 0 for deleted ones. */
         final long group;
+        /** Reactions the message had when it was deleted; empty for versions. */
+        final List<DeletedMessageReaction> reactions;
 
         Item(AyuMessageBase message, boolean out, int kind, int version, int date, long group) {
+            this(message, out, kind, version, date, group, null);
+        }
+
+        Item(AyuMessageBase message, boolean out, int kind, int version, int date, long group,
+             List<DeletedMessageReaction> reactions) {
             this.message = message;
             this.out = out;
             this.kind = kind;
             this.version = version;
             this.date = date;
             this.group = group;
+            this.reactions = reactions != null ? reactions : Collections.emptyList();
         }
     }
 
     /** 0 on the root screen, a chat's id when showing one chat. */
     private final long dialogId;
     private boolean editedMode;
+    /** When not 0, only the versions of this message: the chat's "edit history" item. */
+    private final int onlyMessageId;
+    private org.telegram.ui.ActionBar.ActionBarMenuSubItem excludeItem;
+    private org.telegram.ui.ActionBar.ActionBarMenuSubItem muteItem;
 
     private RecyclerListView listView;
     private LinearLayoutManager layoutManager;
@@ -160,8 +176,18 @@ public class AyuSavedActivity extends BaseFragment {
     }
 
     public AyuSavedActivity(long dialogId, boolean edited) {
+        this(dialogId, edited, 0);
+    }
+
+    /** The versions of one message, as opened from the message's menu in the chat. */
+    public static AyuSavedActivity editHistory(long dialogId, int messageId) {
+        return new AyuSavedActivity(dialogId, true, messageId);
+    }
+
+    private AyuSavedActivity(long dialogId, boolean edited, int onlyMessageId) {
         this.dialogId = dialogId;
-        this.editedMode = edited;
+        this.editedMode = edited || onlyMessageId != 0;
+        this.onlyMessageId = onlyMessageId;
     }
 
     private boolean isChatMode() {
@@ -172,7 +198,9 @@ public class AyuSavedActivity extends BaseFragment {
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(isChatMode()
+        actionBar.setTitle(onlyMessageId != 0
+                ? LocaleController.getString(R.string.AyuEditHistory)
+                : isChatMode()
                 ? chatTitle(dialogId)
                 : LocaleController.getString(R.string.AyuSaved));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -192,6 +220,20 @@ public class AyuSavedActivity extends BaseFragment {
                     setFilter(AyuArchiveLayout.Filter.MINE);
                 } else if (id == FILTER_THEIRS) {
                     setFilter(AyuArchiveLayout.Filter.THEIRS);
+                } else if (id == EXPORT_ITEM) {
+                    exportChat();
+                } else if (id == EXCLUDE_ITEM) {
+                    final boolean excluded = !com.radolyn.ayugram.AyuConfig.isExcluded(dialogId);
+                    com.radolyn.ayugram.AyuConfig.setExcluded(dialogId, excluded);
+                    updateChatToggles();
+                    BulletinFactory.of(AyuSavedActivity.this).createSimpleBulletin(R.raw.info,
+                            LocaleController.getString(excluded ? R.string.AyuExcludedOn : R.string.AyuExcludedOff)).show();
+                } else if (id == MUTE_ITEM) {
+                    final boolean muted = !com.radolyn.ayugram.AyuConfig.isNotifyMuted(dialogId);
+                    com.radolyn.ayugram.AyuConfig.setNotifyMuted(dialogId, muted);
+                    updateChatToggles();
+                    BulletinFactory.of(AyuSavedActivity.this).createSimpleBulletin(R.raw.info,
+                            LocaleController.getString(muted ? R.string.AyuMutedOn : R.string.AyuMutedOff)).show();
                 } else if (id == MODE_DELETED || id == MODE_EDITED) {
                     final boolean edited = id == MODE_EDITED;
                     if (edited != editedMode) {
@@ -202,33 +244,8 @@ public class AyuSavedActivity extends BaseFragment {
             }
         });
 
-        final ActionBarMenu menu = actionBar.createMenu();
-        final ActionBarMenuItem search = menu.addItem(SEARCH_ITEM, R.drawable.outline_header_search)
-                .setIsSearchField(true)
-                .setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
-                    @Override
-                    public void onSearchCollapse() {
-                        query = null;
-                        load();
-                    }
-
-                    @Override
-                    public void onTextChanged(EditText editText) {
-                        query = editText.getText().toString();
-                        load();
-                    }
-                });
-        search.setSearchFieldHint(LocaleController.getString(R.string.Search));
-        if (isChatMode()) {
-            final ActionBarMenuItem more = menu.addItem(MORE_ITEM, R.drawable.ic_ab_other);
-            more.addSubItem(MODE_DELETED, R.drawable.msg_delete, LocaleController.getString(R.string.AyuModeDeleted));
-            more.addSubItem(MODE_EDITED, R.drawable.msg_edit, LocaleController.getString(R.string.AyuModeEdited));
-            more.addSubItem(FILTER_ALL, R.drawable.msg_select, LocaleController.getString(R.string.AyuFilterAll));
-            more.addSubItem(FILTER_MINE, R.drawable.msg_forward, LocaleController.getString(R.string.AyuFilterMine));
-            more.addSubItem(FILTER_THEIRS, R.drawable.msg_forward, LocaleController.getString(R.string.AyuFilterTheirs));
-            more.addSubItem(CLEAR_ITEM, R.drawable.msg_delete, LocaleController.getString(R.string.AyuForgetChat));
-        } else {
-            menu.addItem(CLEAR_ITEM, R.drawable.msg_delete);
+        if (onlyMessageId == 0) {
+            createMenu();
         }
 
         final FrameLayout root;
@@ -277,6 +294,53 @@ public class AyuSavedActivity extends BaseFragment {
         fragmentView = root;
         load();
         return fragmentView;
+    }
+
+    private void createMenu() {
+        final ActionBarMenu menu = actionBar.createMenu();
+        final ActionBarMenuItem search = menu.addItem(SEARCH_ITEM, R.drawable.outline_header_search)
+                .setIsSearchField(true)
+                .setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
+                    @Override
+                    public void onSearchCollapse() {
+                        query = null;
+                        load();
+                    }
+
+                    @Override
+                    public void onTextChanged(EditText editText) {
+                        query = editText.getText().toString();
+                        load();
+                    }
+                });
+        search.setSearchFieldHint(LocaleController.getString(R.string.Search));
+        if (isChatMode()) {
+            final ActionBarMenuItem more = menu.addItem(MORE_ITEM, R.drawable.ic_ab_other);
+            more.addSubItem(MODE_DELETED, R.drawable.msg_delete, LocaleController.getString(R.string.AyuModeDeleted));
+            more.addSubItem(MODE_EDITED, R.drawable.msg_edit, LocaleController.getString(R.string.AyuModeEdited));
+            more.addSubItem(FILTER_ALL, R.drawable.msg_select, LocaleController.getString(R.string.AyuFilterAll));
+            more.addSubItem(FILTER_MINE, R.drawable.msg_forward, LocaleController.getString(R.string.AyuFilterMine));
+            more.addSubItem(FILTER_THEIRS, R.drawable.msg_forward, LocaleController.getString(R.string.AyuFilterTheirs));
+            more.addSubItem(EXPORT_ITEM, R.drawable.msg_share, LocaleController.getString(R.string.AyuExportChat));
+            excludeItem = more.addSubItem(EXCLUDE_ITEM, R.drawable.msg_block, "");
+            muteItem = more.addSubItem(MUTE_ITEM, R.drawable.msg_mute, "");
+            more.addSubItem(CLEAR_ITEM, R.drawable.msg_delete, LocaleController.getString(R.string.AyuForgetChat));
+            updateChatToggles();
+        } else {
+            menu.addItem(CLEAR_ITEM, R.drawable.msg_delete);
+        }
+    }
+
+    /** The menu's per-chat switches say what tapping them would do now. */
+    private void updateChatToggles() {
+        if (excludeItem != null) {
+            excludeItem.setText(LocaleController.getString(com.radolyn.ayugram.AyuConfig.isExcluded(dialogId)
+                    ? R.string.AyuIncludeChat : R.string.AyuExcludeChat));
+        }
+        if (muteItem != null) {
+            muteItem.setText(LocaleController.getString(com.radolyn.ayugram.AyuConfig.isNotifyMuted(dialogId)
+                    ? R.string.AyuUnmuteChat : R.string.AyuMuteChat));
+        }
     }
 
     private void setFilter(AyuArchiveLayout.Filter value) {
@@ -367,30 +431,11 @@ public class AyuSavedActivity extends BaseFragment {
             int read = 0;
             boolean more = false;
             try {
-                if (edited) {
-                    final List<Integer> ids = AyuStore.get().getEditedMessageIds(
-                            userId, dialogId, currentQuery, PAGE_EDITED, offset);
-                    read = ids.size();
-                    more = read == PAGE_EDITED;
-                    Collections.reverse(ids);
-                    for (int id : ids) {
-                        addVersions(page, account, userId, id);
-                    }
-                } else {
-                    final List<DeletedMessageFull> newestFirst =
-                            AyuStore.get().getSaved(userId, dialogId, currentQuery, PAGE_DELETED, offset);
-                    read = newestFirst.size();
-                    more = read == PAGE_DELETED;
-                    Collections.reverse(newestFirst);
-                    for (DeletedMessageFull full : newestFirst) {
-                        final DeletedMessage m = full.message;
-                        if (m == null) {
-                            continue;
-                        }
-                        page.add(new Item(m, AyuArchiveLayout.isOutgoing(m.flags, m.fromId, userId),
-                                KIND_DELETED, 0, messageDate(m), 0));
-                    }
-                }
+                final int[] counter = new int[1];
+                page.addAll(readItems(account, userId, edited, currentQuery, offset,
+                        edited ? PAGE_EDITED : PAGE_DELETED, counter));
+                read = counter[0];
+                more = onlyMessageId == 0 && read == (edited ? PAGE_EDITED : PAGE_DELETED);
             } catch (Exception e) {
                 FileLog.e("AyuGram: reading a page of the archive", e);
             }
@@ -407,6 +452,46 @@ public class AyuSavedActivity extends BaseFragment {
                 rebuildRows(!first);
             });
         });
+    }
+
+    /**
+     * Reads kept items, oldest first: {@code limit} deleted rows, or {@code limit} edited
+     * messages with all their versions, starting {@code offset} back from the newest.
+     * {@code read[0]} gets how many rows or messages were read, for the next offset.
+     */
+    private List<Item> readItems(int account, long userId, boolean edited, String currentQuery,
+                                 int offset, int limit, int[] read) {
+        final List<Item> page = new ArrayList<>();
+        if (edited) {
+            final List<Integer> ids;
+            if (onlyMessageId != 0) {
+                ids = new ArrayList<>();
+                if (offset == 0) {
+                    ids.add(onlyMessageId);
+                }
+            } else {
+                ids = AyuStore.get().getEditedMessageIds(userId, dialogId, currentQuery, limit, offset);
+            }
+            read[0] = ids.size();
+            Collections.reverse(ids);
+            for (int id : ids) {
+                addVersions(page, account, userId, id);
+            }
+        } else {
+            final List<DeletedMessageFull> newestFirst =
+                    AyuStore.get().getSaved(userId, dialogId, currentQuery, limit, offset);
+            read[0] = newestFirst.size();
+            Collections.reverse(newestFirst);
+            for (DeletedMessageFull full : newestFirst) {
+                final DeletedMessage m = full.message;
+                if (m == null) {
+                    continue;
+                }
+                page.add(new Item(m, AyuArchiveLayout.isOutgoing(m.flags, m.fromId, userId),
+                        KIND_DELETED, 0, messageDate(m), 0, full.reactions));
+            }
+        }
+        return page;
     }
 
     /** The kept versions of one edited message, oldest first, then the one in the chat now. */
@@ -489,7 +574,7 @@ public class AyuSavedActivity extends BaseFragment {
                 lastGroup = item.group;
             }
         }
-        actionBar.setSubtitle(LocaleController.getString(editedMode ? R.string.AyuModeEdited : R.string.AyuModeDeleted)
+        actionBar.setSubtitle(onlyMessageId != 0 ? chatTitle(dialogId) : LocaleController.getString(editedMode ? R.string.AyuModeEdited : R.string.AyuModeDeleted)
                 + " · " + count + (hasMore ? "+" : "")
                 + (filter == AyuArchiveLayout.Filter.ALL ? "" : " · " + filterName(filter)));
 
@@ -503,8 +588,9 @@ public class AyuSavedActivity extends BaseFragment {
         }
 
         final boolean empty = items.isEmpty() && !hasMore;
-        emptyView.setText(LocaleController.getString(
-                TextUtils.isEmpty(query) && filter == AyuArchiveLayout.Filter.ALL
+        emptyView.setText(LocaleController.getString(onlyMessageId != 0
+                ? R.string.AyuEditHistoryEmpty
+                : TextUtils.isEmpty(query) && filter == AyuArchiveLayout.Filter.ALL
                         ? R.string.AyuSavedEmpty : R.string.NoResult));
         emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
         // A short first page may not fill the screen, so no scroll would ever ask for more.
@@ -654,6 +740,120 @@ public class AyuSavedActivity extends BaseFragment {
                         new PhotoViewer.EmptyPhotoViewerProvider());
             });
         });
+    }
+
+    // ------------------------------------------------------------------ export
+
+    /**
+     * Writes this chat's archive, in the mode and side filter shown, as a zip with an HTML page
+     * and the kept media, then offers it to other apps.
+     */
+    private void exportChat() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        progress.setCanCancel(false);
+        progress.show();
+        final boolean edited = editedMode;
+        final String currentQuery = query;
+        final AyuArchiveLayout.Filter currentFilter = filter;
+        final int account = currentAccount;
+        final long userId = UserConfig.getInstance(account).getClientUserId();
+        final String title = chatTitle(dialogId);
+        final Context context = getParentActivity().getApplicationContext();
+        Utilities.globalQueue.postRunnable(() -> {
+            File zip = null;
+            Exception failure = null;
+            try {
+                final List<Item> all = new ArrayList<>();
+                for (Item item : readItems(account, userId, edited, currentQuery, 0, 1_000_000, new int[1])) {
+                    if (AyuArchiveLayout.passes(currentFilter, item.out)) {
+                        all.add(item);
+                    }
+                }
+                zip = writeExport(context, title, edited, all);
+            } catch (Exception e) {
+                failure = e;
+                FileLog.e("AyuGram: export", e);
+            }
+            final File result = zip;
+            final Exception error = failure;
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    progress.dismiss();
+                } catch (Exception ignore) {
+                }
+                if (getParentActivity() == null) {
+                    return;
+                }
+                if (result == null) {
+                    BulletinFactory.of(this).createErrorBulletin(LocaleController.formatString(
+                            R.string.AyuExportFailed, error != null ? String.valueOf(error.getMessage()) : "?")).show();
+                    return;
+                }
+                com.radolyn.ayugram.utils.AyuFiles.share(getParentActivity(), result, "application/zip",
+                        LocaleController.getString(R.string.AyuExportChat));
+            });
+        });
+    }
+
+    private File writeExport(Context context, String title, boolean edited, List<Item> all) throws java.io.IOException {
+        final List<AyuArchiveLayout.Entry> layoutEntries = new ArrayList<>();
+        for (Item item : all) {
+            layoutEntries.add(new AyuArchiveLayout.Entry(item.message.fromId, item.out, item.date, item.group));
+        }
+        final List<AyuArchiveLayout.Row> layout = AyuArchiveLayout.layout(layoutEntries, TimeZone.getDefault());
+        final List<com.radolyn.ayugram.utils.AyuHtmlExport.Entry> html = new ArrayList<>();
+        final List<File> media = new ArrayList<>();
+        final List<String> mediaNames = new ArrayList<>();
+        for (AyuArchiveLayout.Row row : layout) {
+            if (row.type == AyuArchiveLayout.Row.DAY) {
+                html.add(com.radolyn.ayugram.utils.AyuHtmlExport.Entry.day(LocaleController.formatDateChat(row.date)));
+                continue;
+            }
+            final Item item = all.get(row.index);
+            final AyuMessageBase m = item.message;
+            String mediaName = null;
+            final File file = TextUtils.isEmpty(m.mediaPath) ? null : new File(m.mediaPath);
+            if (file != null && file.isFile()) {
+                mediaName = media.size() + "_" + com.radolyn.ayugram.utils.AyuHtmlExport.safeFileName(file.getName());
+                media.add(file);
+                mediaNames.add(mediaName);
+            }
+            final String reactions = reactionLine(item.reactions);
+            String footer = footerText(item);
+            if (reactions != null) {
+                footer = reactions + "   " + footer;
+            }
+            html.add(com.radolyn.ayugram.utils.AyuHtmlExport.Entry.bubble(
+                    item.out,
+                    row.showAuthor ? authorName(m, item.out) : null,
+                    forwardLine(m),
+                    m.text,
+                    mediaName,
+                    AyuMessageUtils.mediaKind(m) == AyuMessageUtils.MEDIA_PHOTO,
+                    mediaName(m),
+                    footer,
+                    item.kind == KIND_VERSION));
+        }
+        final String subtitle = LocaleController.getString(edited ? R.string.AyuModeEdited : R.string.AyuModeDeleted)
+                + " · AyuGram · " + LocaleController.formatDateAudio(System.currentTimeMillis() / 1000L, true);
+        final String page = com.radolyn.ayugram.utils.AyuHtmlExport.build(title, subtitle, html);
+
+        final String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(new java.util.Date());
+        final File zip = new File(com.radolyn.ayugram.utils.AyuFiles.exportDir(context),
+                com.radolyn.ayugram.utils.AyuHtmlExport.safeFileName(title) + "_" + stamp + ".zip");
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(
+                new java.io.BufferedOutputStream(new java.io.FileOutputStream(zip)))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("index.html"));
+            out.write(page.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.closeEntry();
+            for (int i = 0; i < media.size(); i++) {
+                com.radolyn.ayugram.utils.AyuFiles.addToZip(out, media.get(i), "media/" + mediaNames.get(i));
+            }
+        }
+        return zip;
     }
 
     // ------------------------------------------------------------------ forgetting
@@ -952,6 +1152,7 @@ public class AyuSavedActivity extends BaseFragment {
         private final BackupImageView photo;
         private final TextView media;
         private final TextView text;
+        private final TextView reactions;
         private final TextView footer;
         private Item item;
 
@@ -997,6 +1198,10 @@ public class AyuSavedActivity extends BaseFragment {
             text = new TextView(context);
             text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             bubble.addView(text, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+
+            reactions = new TextView(context);
+            reactions.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            bubble.addView(reactions, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
             footer = new TextView(context);
             footer.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
@@ -1074,9 +1279,40 @@ public class AyuSavedActivity extends BaseFragment {
                 text.setTextColor(textColor);
             }
 
+            final String reactionLine = reactionLine(item.reactions);
+            reactions.setVisibility(reactionLine != null ? VISIBLE : GONE);
+            if (reactionLine != null) {
+                reactions.setText(reactionLine);
+                reactions.setTextColor(textColor);
+            }
+
             footer.setText(footerText(item));
             footer.setTextColor(metaColor);
         }
+    }
+
+    /**
+     * The reactions a deleted message had, as "❤ 3  👍 1". A custom emoji shows as a star:
+     * drawing it would need its sticker set, which may be gone with the message. Null when none.
+     */
+    private static String reactionLine(List<DeletedMessageReaction> list) {
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        final StringBuilder line = new StringBuilder();
+        for (DeletedMessageReaction r : list) {
+            if (line.length() > 0) {
+                line.append("   ");
+            }
+            line.append(r.isCustom || TextUtils.isEmpty(r.emoticon) ? "★" : r.emoticon);
+            if (r.count > 1 || !r.selfSelected) {
+                line.append(' ').append(r.count);
+            }
+            if (r.selfSelected) {
+                line.append(" ✓");
+            }
+        }
+        return line.toString();
     }
 
     /** Time, edit mark and what happened to the message: deleted, or which version it is. */

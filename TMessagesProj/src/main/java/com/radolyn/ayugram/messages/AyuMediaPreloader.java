@@ -107,6 +107,10 @@ public final class AyuMediaPreloader implements NotificationCenter.NotificationC
             if (message == null || message.messageOwner == null || message.isSecretMedia() && message.isOut()) {
                 return false;
             }
+            // Nothing is kept from an excluded chat, so its files are not worth the traffic.
+            if (com.radolyn.ayugram.AyuConfig.isExcluded(message.getDialogId())) {
+                return false;
+            }
             final AyuPreloadPolicy.Kind kind = kindOf(message);
             if (!AyuPreloadPolicy.shouldPreload(kind, sizeOf(message, kind), message.isOut(),
                     message.getDialogId() > 0, onWifi, settings)) {

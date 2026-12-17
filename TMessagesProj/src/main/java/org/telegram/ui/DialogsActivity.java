@@ -503,6 +503,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ValueAnimator contactsAlphaAnimator;
     private ViewPage[] viewPages;
     private ActionBarMenuItem passcodeItem;
+    /** AyuGram: ghost mode at hand, without going through the settings. */
+    private ActionBarMenuItem ayuGhostItem;
+    private static final int AYU_GHOST_ITEM = 77;
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
@@ -3195,6 +3198,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
             passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
 
+            ayuGhostItem = menu.addItem(AYU_GHOST_ITEM, R.drawable.ayu_ghost);
+            ayuGhostItem.setContentDescription(getString(R.string.AyuGhostMode));
+            updateAyuGhostItem();
+
             downloadsItem = menu.addItem(3, new ColorDrawable(Color.TRANSPARENT));
             downloadsItem.addView(downloadProgressIcon = new DownloadProgressIcon(currentAccount, context));
             downloadsItem.setContentDescription(getString(R.string.DownloadsTabs));
@@ -3836,6 +3843,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     } else if (onlySelect || folderId != 0 || communityId != 0) {
                         finishFragment();
                     }
+                } else if (id == AYU_GHOST_ITEM) {
+                    final boolean on = !com.radolyn.ayugram.AyuConfig.isGhostModeActive();
+                    com.radolyn.ayugram.AyuConfig.setGhostMode(on);
+                    updateAyuGhostItem();
+                    BulletinFactory.of(DialogsActivity.this).createSimpleBulletin(R.raw.info,
+                            getString(on ? R.string.AyuGhostOn : R.string.AyuGhostOff)).show();
                 } else if (id == 1) {
                     if (getParentActivity() == null) {
                         return;
@@ -7007,8 +7020,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         listViews.moved();
     }
 
+    /** Lit when ghost mode is on, faded when off; it may have changed in the settings. */
+    private void updateAyuGhostItem() {
+        if (ayuGhostItem == null) {
+            return;
+        }
+        final boolean on = com.radolyn.ayugram.AyuConfig.isGhostModeActive();
+        ayuGhostItem.setAlpha(on ? 1f : 0.4f);
+    }
+
     @Override
     public void onResume() {
+        updateAyuGhostItem();
         super.onResume();
         listViewTick();
         if (dialogStoriesCell != null) {

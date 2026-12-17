@@ -74,7 +74,8 @@ public class AyuSettingsActivity extends BaseFragment {
         savedCell.setBackground(Theme.getSelectorDrawable(true));
         savedCell.setTextAndValue(LocaleController.getString(R.string.AyuSaved),
                 LocaleController.getString(R.string.AyuSavedInfo), false);
-        savedCell.setOnClickListener(v -> presentFragment(new AyuSavedActivity()));
+        savedCell.setOnClickListener(v -> com.radolyn.ayugram.utils.AyuArchiveLock.open(
+                getParentActivity(), () -> presentFragment(new AyuSavedActivity())));
         content.addView(savedCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         header(context, content, R.string.AyuGhostHeader);
@@ -103,6 +104,16 @@ public class AyuSettingsActivity extends BaseFragment {
         toggle(context, content, R.string.AyuAllowScreenshots, "allowScreenshots", AyuConfig.allowScreenshots, false);
         info(context, content, R.string.AyuSavingInfo);
         info(context, content, R.string.AyuOnceInfo);
+
+        header(context, content, R.string.AyuNotifyHeader);
+        toggle(context, content, R.string.AyuNotifyDeleted, "notifyDeleted", AyuConfig.notifyDeleted, true);
+        toggle(context, content, R.string.AyuNotifyEdited, "notifyEdited", AyuConfig.notifyEdited, true);
+        toggle(context, content, R.string.AyuNotifyPrivateOnly, "notifyPrivateOnly", AyuConfig.notifyPrivateOnly, false);
+        info(context, content, R.string.AyuNotifyInfo);
+
+        header(context, content, R.string.AyuArchiveHeader);
+        archiveSection(context, content);
+        info(context, content, R.string.AyuArchiveInfo);
 
         header(context, content, R.string.AyuPreloadHeader);
         toggle(context, content, R.string.AyuPreload, "preloadMedia", AyuConfig.preloadMedia, true);
@@ -138,7 +149,11 @@ public class AyuSettingsActivity extends BaseFragment {
         final org.telegram.ui.Cells.TextSettingsCell roundCell = new org.telegram.ui.Cells.TextSettingsCell(context);
         roundCell.setBackground(Theme.getSelectorDrawable(true));
         roundCell.setTextAndValue(LocaleController.getString(R.string.AyuRoundQuality),
-                org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get().getSize() + "p", false);
+                org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get().getSize() + "p, "
+                        + org.telegram.utils.recorder.round.RoundVideoFrameRatePolicy.clamp(
+                                org.telegram.utils.settings.SharedSettings.roundVideoFrameRate.get(),
+                                org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get()).getValue()
+                        + " FPS", false);
         roundCell.setOnClickListener(v -> presentFragment(new org.telegram.ui.RoundVideoSettingsActivity()));
         content.addView(roundCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         info(context, content, R.string.AyuRoundInfo);
@@ -179,6 +194,216 @@ public class AyuSettingsActivity extends BaseFragment {
         root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         fragmentView = root;
         return fragmentView;
+    }
+
+    private org.telegram.ui.Cells.TextSettingsCell excludedCell;
+
+    /** Lock, keeping period, excluded chats, backup and restore. */
+    private void archiveSection(Context context, LinearLayout parent) {
+        final boolean lockAvailable = com.radolyn.ayugram.utils.AyuArchiveLock.isAvailable(context);
+        final TextCheckCell lock = check(context, parent, LocaleController.getString(R.string.AyuLockArchive),
+                AyuConfig.lockArchive && lockAvailable, true);
+        lock.setEnabled(lockAvailable || AyuConfig.lockArchive, null);
+        lock.setOnClickListener(v -> {
+            if (!com.radolyn.ayugram.utils.AyuArchiveLock.isAvailable(context)) {
+                org.telegram.ui.Components.BulletinFactory.of(this).createErrorBulletin(
+                        LocaleController.getString(R.string.AyuLockUnavailable)).show();
+                return;
+            }
+            if (AyuConfig.lockArchive) {
+                // Turning it off asks first: whoever holds the unlocked phone must not do it.
+                com.radolyn.ayugram.utils.AyuArchiveLock.authenticate(getParentActivity(), () -> {
+                    AyuConfig.set("lockArchive", false);
+                    lock.setChecked(false);
+                });
+            } else {
+                AyuConfig.set("lockArchive", true);
+                com.radolyn.ayugram.utils.AyuArchiveLock.relock();
+                lock.setChecked(true);
+            }
+        });
+
+        final int[] days = {0, 7, 30, 90, 365};
+        final org.telegram.ui.Cells.TextSettingsCell keep = new org.telegram.ui.Cells.TextSettingsCell(context);
+        keep.setBackground(Theme.getSelectorDrawable(true));
+        keep.setTextAndValue(LocaleController.getString(R.string.AyuRetention), retentionText(AyuConfig.retentionDays), true);
+        keep.setOnClickListener(v -> {
+            if (getParentActivity() == null) {
+                return;
+            }
+            final CharSequence[] items = new CharSequence[days.length];
+            for (int i = 0; i < days.length; i++) {
+                items[i] = retentionText(days[i]);
+            }
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.AyuRetention))
+                    .setItems(items, (dialog, which) -> {
+                        AyuConfig.setRetentionDays(days[which]);
+                        keep.setTextAndValue(LocaleController.getString(R.string.AyuRetention), retentionText(AyuConfig.retentionDays), true);
+                        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                            com.radolyn.ayugram.utils.AyuStorage.sweep();
+                            org.telegram.messenger.AndroidUtilities.runOnUIThread(this::updateUsed);
+                        });
+                    })
+                    .show();
+        });
+        parent.addView(keep, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        excludedCell = new org.telegram.ui.Cells.TextSettingsCell(context);
+        excludedCell.setBackground(Theme.getSelectorDrawable(true));
+        updateExcluded();
+        excludedCell.setOnClickListener(v -> showExcluded());
+        parent.addView(excludedCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        final org.telegram.ui.Cells.TextSettingsCell save = new org.telegram.ui.Cells.TextSettingsCell(context);
+        save.setBackground(Theme.getSelectorDrawable(true));
+        save.setText(LocaleController.getString(R.string.AyuBackupSave), true);
+        save.setOnClickListener(v -> startActivityForResult(
+                com.radolyn.ayugram.utils.AyuBackup.saveIntent(), com.radolyn.ayugram.utils.AyuBackup.REQUEST_SAVE));
+        parent.addView(save, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        final org.telegram.ui.Cells.TextSettingsCell restore = new org.telegram.ui.Cells.TextSettingsCell(context);
+        restore.setBackground(Theme.getSelectorDrawable(true));
+        restore.setText(LocaleController.getString(R.string.AyuBackupRestore), false);
+        restore.setOnClickListener(v -> {
+            if (getParentActivity() == null) {
+                return;
+            }
+            new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.AyuBackupRestore))
+                    .setMessage(LocaleController.getString(R.string.AyuBackupRestoreInfo))
+                    .setPositiveButton(LocaleController.getString(R.string.AyuBackupChoose), (d, w) -> startActivityForResult(
+                            com.radolyn.ayugram.utils.AyuBackup.openIntent(), com.radolyn.ayugram.utils.AyuBackup.REQUEST_OPEN))
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                    .show();
+        });
+        parent.addView(restore, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+    }
+
+    private static String retentionText(int days) {
+        return days <= 0 ? LocaleController.getString(R.string.AyuRetentionForever)
+                : LocaleController.formatPluralString("Days", days);
+    }
+
+    private void updateExcluded() {
+        if (excludedCell != null) {
+            excludedCell.setTextAndValue(LocaleController.getString(R.string.AyuExcludedChats),
+                    String.valueOf(AyuConfig.excludedDialogs().size()), true);
+        }
+    }
+
+    /** The excluded chats: tap one to keep saving it again, or add another from the chat list. */
+    private void showExcluded() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final java.util.List<Long> ids = new java.util.ArrayList<>(AyuConfig.excludedDialogs());
+        final CharSequence[] items = new CharSequence[ids.size() + 1];
+        items[0] = LocaleController.getString(R.string.AyuExcludedAdd);
+        for (int i = 0; i < ids.size(); i++) {
+            items[i + 1] = dialogName(ids.get(i));
+        }
+        new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity())
+                .setTitle(LocaleController.getString(R.string.AyuExcludedChats))
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        pickExcluded();
+                    } else {
+                        AyuConfig.setExcluded(ids.get(which - 1), false);
+                        updateExcluded();
+                    }
+                })
+                .setNegativeButton(LocaleController.getString(R.string.Close), null)
+                .show();
+    }
+
+    private void pickExcluded() {
+        final android.os.Bundle args = new android.os.Bundle();
+        args.putBoolean("onlySelect", true);
+        args.putBoolean("checkCanWrite", false);
+        args.putBoolean("allowGlobalSearch", false);
+        final org.telegram.ui.DialogsActivity picker = new org.telegram.ui.DialogsActivity(args);
+        picker.setDelegate((fragment, dids, message, param, notify, scheduleDate, scheduleRepeatPeriod, topicsFragment) -> {
+            for (int i = 0; i < dids.size(); i++) {
+                AyuConfig.setExcluded(dids.get(i).dialogId, true);
+            }
+            updateExcluded();
+            fragment.finishFragment();
+            return true;
+        });
+        presentFragment(picker);
+    }
+
+    private String dialogName(long id) {
+        final org.telegram.messenger.MessagesController controller = getMessagesController();
+        if (id > 0) {
+            final org.telegram.tgnet.TLRPC.User user = controller.getUser(id);
+            if (user != null) {
+                return org.telegram.messenger.UserObject.getUserName(user);
+            }
+        } else {
+            final org.telegram.tgnet.TLRPC.Chat chat = controller.getChat(-id);
+            if (chat != null) {
+                return chat.title;
+            }
+        }
+        return String.valueOf(id);
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode != com.radolyn.ayugram.utils.AyuBackup.REQUEST_SAVE
+                && requestCode != com.radolyn.ayugram.utils.AyuBackup.REQUEST_OPEN) {
+            super.onActivityResultFragment(requestCode, resultCode, data);
+            return;
+        }
+        if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null
+                || getParentActivity() == null) {
+            return;
+        }
+        final android.net.Uri uri = data.getData();
+        final boolean saving = requestCode == com.radolyn.ayugram.utils.AyuBackup.REQUEST_SAVE;
+        final Context appContext = getParentActivity().getApplicationContext();
+        final org.telegram.ui.ActionBar.AlertDialog progress = new org.telegram.ui.ActionBar.AlertDialog(
+                getParentActivity(), org.telegram.ui.ActionBar.AlertDialog.ALERT_TYPE_SPINNER);
+        progress.setCanCancel(false);
+        progress.show();
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            String message;
+            boolean ok;
+            try {
+                if (saving) {
+                    final int files = com.radolyn.ayugram.utils.AyuBackup.write(appContext, uri);
+                    message = LocaleController.formatString(R.string.AyuBackupSaved, files);
+                } else {
+                    final com.radolyn.ayugram.utils.AyuBackup.Restored restored =
+                            com.radolyn.ayugram.utils.AyuBackup.restore(appContext, uri);
+                    message = LocaleController.formatString(R.string.AyuBackupRestored, restored.files);
+                }
+                ok = true;
+            } catch (Exception e) {
+                org.telegram.messenger.FileLog.e("AyuGram: backup", e);
+                message = LocaleController.formatString(R.string.AyuBackupFailed, String.valueOf(e.getMessage()));
+                ok = false;
+            }
+            final String text = message;
+            final boolean success = ok;
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    progress.dismiss();
+                } catch (Exception ignore) {
+                }
+                if (isFinishing()) {
+                    return;
+                }
+                if (success) {
+                    org.telegram.ui.Components.BulletinFactory.of(this).createSimpleBulletin(R.raw.done, text).show();
+                } else {
+                    org.telegram.ui.Components.BulletinFactory.of(this).createErrorBulletin(text).show();
+                }
+                updateUsed();
+            });
+        });
     }
 
     /** Reads the folder's size off the main thread; it walks the whole directory. */
