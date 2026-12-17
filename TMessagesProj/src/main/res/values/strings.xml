@@ -12194,6 +12194,10 @@
     <string name="AyuSavingInfo">Copies are kept only on this device. Deleting a message yourself does not keep a copy.</string>
     <string name="AyuWas">Earlier version, %1$s</string>
     <string name="AyuSettingsInfo">Ghost mode, deleted and edited messages</string>
+    <string name="AyuOnceMark">one-time</string>
+    <string name="AyuShowOnce">Show one-time as ordinary</string>
+    <string name="AyuAllowScreenshots">Allow screenshots</string>
+    <string name="AyuOnceInfo">A one-time photo or video is shown like any other, marked "one-time" next to its time, and opening it neither tells the sender nor makes it disappear. Allowing screenshots lifts the block on chats, one-time media and stories; Telegram still tells the other side about a screenshot in a secret chat and of one-time media, unless ghost mode is on. One-time voice and round messages keep their own player.</string>
     <string name="AyuSpeedHeader">Smoothness</string>
     <string name="AyuMaxRefreshRate">Highest refresh rate</string>
     <string name="AyuMaxRefreshRateInfo">Asks the screen for its fastest mode instead of letting it decide, so scrolling runs at the panel’s peak. It costs battery. Takes effect the next time the app starts.</string>

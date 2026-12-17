@@ -21,7 +21,9 @@ public class FlagSecureReason {
     private boolean value = false;
 
     public void invalidate() {
-        boolean newValue = attached && condition != null && condition.run();
+        // AyuGram: with screenshots allowed, no reason blocks them.
+        boolean newValue = attached && condition != null && condition.run()
+                && !com.radolyn.ayugram.AyuConfig.allowScreenshots();
         if (newValue != value) {
             update((value = newValue) ? +1 : -1);
         }

@@ -98,8 +98,11 @@ public class AyuSettingsActivity extends BaseFragment {
         toggle(context, content, R.string.AyuSaveMedia, "saveMedia", AyuConfig.saveMedia, true);
         toggle(context, content, R.string.AyuSaveReactions, "saveReactions", AyuConfig.saveReactions, true);
         toggle(context, content, R.string.AyuSaveForBots, "saveForBots", AyuConfig.saveForBots, true);
-        toggle(context, content, R.string.AyuKeepOnce, "keepOnceMedia", AyuConfig.keepOnceMedia, false);
+        toggle(context, content, R.string.AyuKeepOnce, "keepOnceMedia", AyuConfig.keepOnceMedia, true);
+        toggle(context, content, R.string.AyuShowOnce, "showOnceAsRegular", AyuConfig.showOnceAsRegular, true);
+        toggle(context, content, R.string.AyuAllowScreenshots, "allowScreenshots", AyuConfig.allowScreenshots, false);
         info(context, content, R.string.AyuSavingInfo);
+        info(context, content, R.string.AyuOnceInfo);
 
         header(context, content, R.string.AyuPreloadHeader);
         toggle(context, content, R.string.AyuPreload, "preloadMedia", AyuConfig.preloadMedia, true);

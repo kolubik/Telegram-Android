@@ -67,6 +67,17 @@ public final class AyuGhost {
         return false;
     }
 
+    /**
+     * True when the other side must not be told about a screenshot. Telegram
+     * sends that notice for a secret chat and for one-time media in a private
+     * chat; ghost mode, which already holds back read receipts, holds this back
+     * too. {@link org.telegram.messenger.MediaController} asks before sending.
+     */
+    public static boolean suppressScreenshotNotice() {
+        AyuConfig.load();
+        return !AyuConfig.sendReadPackets;
+    }
+
     private static void reply(TLObject response, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp) {
         try {
             if (onComplete != null) {

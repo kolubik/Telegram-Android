@@ -10329,6 +10329,11 @@ public class MessageObject {
     }
 
     public static boolean shouldEncryptPhotoOrVideo(int currentAccount, TLRPC.Message message) {
+        // Shown as an ordinary photo, so it is cached as one: the regular photo
+        // path cannot read the encrypted cache.
+        if (ayuOnceAsRegular(message)) {
+            return false;
+        }
         if (message != null && message.media != null && (isVoiceDocument(getDocument(message)) || isRoundVideoMessage(message)) && message.media.ttl_seconds == 0x7FFFFFFF) {
             return true;
         }
@@ -10367,8 +10372,40 @@ public class MessageObject {
         return false;
     }
 
+    /**
+     * AyuGram: a cloud one-time photo or video that is shown like an ordinary
+     * one. Voice and round messages are left alone: their whole cell is built
+     * around being played once.
+     */
+    public boolean ayuOnceAsRegular() {
+        return ayuOnceAsRegular(messageOwner);
+    }
+
+    /** The same test without an instance, for the static helpers. */
+    public static boolean ayuOnceAsRegular(TLRPC.Message message) {
+        if (!(message instanceof TLRPC.TL_message)) {
+            return false;
+        }
+        final TLRPC.MessageMedia media = getMedia(message);
+        if (media == null || media.ttl_seconds != 0x7FFFFFFF) {
+            return false;
+        }
+        final TLRPC.Document document = getDocument(message);
+        if (isVoiceDocument(document) || isRoundVideoMessage(message)) {
+            return false;
+        }
+        if (!(media instanceof TLRPC.TL_messageMediaPhoto)
+                && !isVideoMessage(message) && !isGifMessage(message)) {
+            return false;
+        }
+        return com.radolyn.ayugram.AyuConfig.showOnceAsRegular();
+    }
+
     public boolean needDrawBluredPreview() {
         if (isRepostPreview) {
+            return false;
+        }
+        if (ayuOnceAsRegular()) {
             return false;
         }
         if (hasExtendedMediaPreview()) {
@@ -10387,6 +10424,11 @@ public class MessageObject {
     }
 
     public boolean isSecretMedia() {
+        // Shown as an ordinary photo, so it is not treated as media to destroy:
+        // nothing marks it viewed and nothing expires it.
+        if (ayuOnceAsRegular()) {
+            return false;
+        }
         if (messageOwner instanceof TLRPC.TL_message_secret) {
             return (((getMedia(messageOwner) instanceof TLRPC.TL_messageMediaPhoto) || isGif()) && messageOwner.ttl > 0 && messageOwner.ttl <= 60 || isVoice() || isRoundVideo() || isVideo());
         } else if (messageOwner instanceof TLRPC.TL_message) {

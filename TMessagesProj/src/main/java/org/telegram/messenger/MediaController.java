@@ -1840,6 +1840,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 }
             }
         }
+        if (send && com.radolyn.ayugram.utils.AyuGhost.suppressScreenshotNotice()) {
+            send = false; // AyuGram: ghost mode does not report screenshots either
+        }
         if (send) {
             if (lastSecretChat != null) {
                 SecretChatHelper.getInstance(lastChatAccount).sendScreenshotMessage(lastSecretChat, lastChatVisibleMessages, null);

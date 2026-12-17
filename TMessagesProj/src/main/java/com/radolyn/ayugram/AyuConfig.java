@@ -38,6 +38,10 @@ public final class AyuConfig {
     public static volatile int savedLimitGb;
     /** Ask the screen for its fastest mode instead of letting it choose. */
     public static volatile boolean maxRefreshRate;
+    /** Let the system take screenshots of chats, one-time media and stories. */
+    public static volatile boolean allowScreenshots;
+    /** Show cloud one-time photos and videos as ordinary ones, marked as one-time. */
+    public static volatile boolean showOnceAsRegular;
 
     // Ghost mode: each is what Telegram normally sends; ghost mode turns all three off.
     public static volatile boolean sendReadPackets;
@@ -74,6 +78,8 @@ public final class AyuConfig {
         preloadMaxMb = p.getInt("preloadMaxMb", 30);
         savedLimitGb = p.getInt("savedLimitGb", 2);
         maxRefreshRate = p.getBoolean("maxRefreshRate", true);
+        allowScreenshots = p.getBoolean("allowScreenshots", true);
+        showOnceAsRegular = p.getBoolean("showOnceAsRegular", true);
         sendReadPackets = p.getBoolean("sendReadPackets", true);
         sendOnlinePackets = p.getBoolean("sendOnlinePackets", true);
         sendUploadProgress = p.getBoolean("sendUploadProgress", true);
@@ -98,6 +104,8 @@ public final class AyuConfig {
             case "preloadPrivateOnly": preloadPrivateOnly = value; break;
             case "preloadWifiOnly": preloadWifiOnly = value; break;
             case "maxRefreshRate": maxRefreshRate = value; break;
+            case "allowScreenshots": allowScreenshots = value; break;
+            case "showOnceAsRegular": showOnceAsRegular = value; break;
             case "sendReadPackets": sendReadPackets = value; break;
             case "sendOnlinePackets": sendOnlinePackets = value; break;
             case "sendUploadProgress": sendUploadProgress = value; break;
@@ -123,6 +131,8 @@ public final class AyuConfig {
             case "preloadPrivateOnly": return preloadPrivateOnly;
             case "preloadWifiOnly": return preloadWifiOnly;
             case "maxRefreshRate": return maxRefreshRate;
+            case "allowScreenshots": return allowScreenshots;
+            case "showOnceAsRegular": return showOnceAsRegular;
             case "sendReadPackets": return sendReadPackets;
             case "sendOnlinePackets": return sendOnlinePackets;
             case "sendUploadProgress": return sendUploadProgress;
@@ -140,6 +150,32 @@ public final class AyuConfig {
         load();
         savedLimitGb = Math.max(0, gb);
         prefs().edit().putInt("savedLimitGb", savedLimitGb).apply();
+    }
+
+    /**
+     * True when the client should not ask Android to block screenshots.
+     *
+     * Safe to call from any thread and from a window's own setup, which is why
+     * it swallows a failure: a missing preferences file must never keep a window
+     * from opening.
+     */
+    public static boolean allowScreenshots() {
+        try {
+            load();
+            return allowScreenshots;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** True when a cloud one-time photo or video is shown like an ordinary one. */
+    public static boolean showOnceAsRegular() {
+        try {
+            load();
+            return showOnceAsRegular;
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     /** True when one-time media must survive being viewed. Safe to call from any thread. */
